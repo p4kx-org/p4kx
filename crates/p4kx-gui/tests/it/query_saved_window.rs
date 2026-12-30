@@ -69,6 +69,10 @@ fn save_as(harness: &mut Harness<'_, Window>, name: &str) {
         .get_by_role_and_label(Role::Button, "Save Query…")
         .click();
     harness.run_steps(3);
+    assert!(
+        harness.get_by_role(Role::TextInput).is_focused(),
+        "name gains focus"
+    );
     harness.get_by_role(Role::TextInput).type_text(name);
     harness.run_steps(2);
     harness.key_press(Key::Enter);
@@ -105,7 +109,7 @@ fn a_query_is_saved_under_a_name_and_asks_to_store_the_settings() -> TestResult 
     );
     assert!(
         harness
-            .query_by_role_and_label(Role::Button, "Run the saved Query Crews")
+            .query_by_role_and_label(Role::Row, "Run the saved Query Crews")
             .is_some(),
         "listed"
     );
@@ -121,7 +125,7 @@ fn one_click_on_a_saved_query_puts_it_into_the_editor_and_runs_it() -> TestResul
     harness.run_steps(2);
 
     harness
-        .get_by_role_and_label(Role::Button, "Run the saved Query Crews")
+        .get_by_role_and_label(Role::Row, "Run the saved Query Crews")
         .click();
     harness.run_steps(2);
     wait_until(&mut harness, |model| {
@@ -252,6 +256,7 @@ fn a_saved_query_is_deleted_after_the_question() -> TestResult {
     harness.run_steps(3);
 
     assert!(names(&harness.state().model).is_empty(), "deleted");
+    assert!(harness.get_by_role(Role::MultilineTextInput).is_focused());
     assert_eq!(
         harness.state().model.query().text(),
         "from Ship select crew",
@@ -271,7 +276,9 @@ fn the_dialog_speaks_german() -> TestResult {
     harness.run_steps(3);
 
     assert!(
-        harness.query_by_label("Abfrage speichern").is_some(),
+        harness
+            .query_by_role_and_label(Role::Dialog, "Abfrage speichern")
+            .is_some(),
         "title"
     );
     assert!(
@@ -285,7 +292,7 @@ fn the_dialog_speaks_german() -> TestResult {
 }
 
 #[test]
-fn compact_delete_buttons_stay_inside_the_saved_query_stride() -> TestResult {
+fn compact_rows_and_destructive_actions_have_separate_targets() -> TestResult {
     use p4kx_settings::{Appearance, ControlDensity};
 
     let (_dir, mut harness) = opened(Language::BritishEnglish)?;
@@ -300,31 +307,70 @@ fn compact_delete_buttons_stay_inside_the_saved_query_stride() -> TestResult {
     });
     model.query_mut().set_saved(saved);
     harness.run_steps(4);
-    let buttons: Vec<_> = harness
-        .query_all_by_role_and_label(Role::Button, "Delete")
-        .map(|node| node.rect())
+    let rows: Vec<_> = harness
+        .query_all_by_role(Role::Row)
+        .map(|row| row.rect())
         .collect();
-    assert!(buttons.len() >= 2);
-    for pair in buttons.windows(2) {
+    let delete = harness.get_by_role_and_label(Role::Button, "Delete").rect();
+    assert!(
+        delete.top() >= rows[0].bottom(),
+        "delete {delete:?} rows {rows:?}"
+    );
+    assert!(rows.len() >= 2);
+    for pair in rows.windows(2) {
         assert!(pair[0].bottom() <= pair[1].top());
-        assert_eq!(pair[1].top() - pair[0].top(), 28.0);
     }
-    harness.hover_at(buttons[0].center());
+    let stride = rows[0].height();
+    harness.hover_at(rows[0].center());
     harness.event(egui::Event::MouseWheel {
         unit: egui::MouseWheelUnit::Point,
-        delta: egui::vec2(0.0, -28.0 * 20.0),
+        delta: egui::vec2(0.0, -stride * 20.0),
         phase: egui::TouchPhase::Move,
         modifiers: Modifiers::NONE,
         source: egui::MouseWheelSource::Wheel,
     });
     harness.run_steps(12);
     harness
-        .get_by_role_and_label(Role::Button, "Run the saved Query Crew 19")
+        .get_by_role_and_label(Role::Row, "Run the saved Query Crew 19")
         .click();
     harness.run_steps(3);
     assert_eq!(
         harness.state().model.query().text(),
         "from Ship select crew"
+    );
+    Ok(())
+}
+
+#[test]
+fn keyboard_delete_only_opens_the_question_and_escape_restores_the_grid() -> TestResult {
+    let (_dir, mut harness) = opened(Language::BritishEnglish)?;
+    let mut saved = SavedQueries::default();
+    saved.save("First", "from Ship select crew")?;
+    saved.save("Last", "from Item select mass")?;
+    harness.state_mut().model.query_mut().set_saved(saved);
+    harness.run_steps(3);
+    harness.get_by_role(Role::Grid).focus();
+    harness.run_steps(2);
+    harness.key_press(Key::End);
+    harness.run_steps(2);
+    harness.key_press(Key::Delete);
+    harness.run_steps(4);
+    harness.get_by_label_contains("The saved Query “Last” is deleted.");
+    assert!(
+        harness
+            .get_by_role_and_label(Role::Button, "Cancel")
+            .is_focused()
+    );
+    harness.key_press(Key::Escape);
+    harness.run_steps(4);
+    assert_eq!(names(&harness.state().model), ["First", "Last"]);
+    assert_eq!(harness.state().model.query().text(), "");
+    let grid = harness.get_by_role(Role::Grid);
+    assert!(
+        grid.is_focused()
+            || harness
+                .get_by_role_and_label(Role::Row, "Run the saved Query Last")
+                .is_focused()
     );
     Ok(())
 }

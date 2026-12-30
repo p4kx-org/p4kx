@@ -1,0 +1,9 @@
+### Changed
+
+- The desktop uses Flieder UI 0.7.0 with lime primary actions and aubergine labels.
+  The KRT profile and personal accents remain selectable.
+- Narrow windows offer a Workspace menu for switching tabs. Saved Queries and
+  Entities have keyboard context menus. The model toolbar separates Reset view
+  from the drawing area, and Info shows the sources of individual fields.
+- Query suggestions, progress percentages and scrollable result lists share
+  the desktop's keyboard and accessibility controls.

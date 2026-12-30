@@ -1,21 +1,18 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use egui::{Align, Frame, Id, Layout, Margin, Rect, TextEdit, Ui, pos2, vec2};
+use egui::{Align, Frame, Id, Layout, Margin, Ui, vec2};
 
 use super::filter_text::filter_problem;
 use super::{extraction, wrapped_actions};
-use crate::theme::desktop::{
-    ICON, SEARCH_ICON_INSET, SEARCH_PADDING_LEFT, SEARCH_WIDTH, TOOLBAR_PADDING,
-};
+use crate::theme::desktop::{SEARCH_WIDTH, TOOLBAR_PADDING};
 use crate::theme::ink;
 use crate::theme::tokens::{FS_2XS, TRACKING_OVERLINE, Weight};
 use crate::widgets::frames::px;
 use crate::widgets::text::{caps, hairline_below};
-use crate::widgets::{field, indicator};
-use crate::{Model, Text};
+use crate::{Model, Text, Texts};
 use flieder_egui::design::ControlRole;
-use flieder_egui::{Action, ControlLayout};
+use flieder_egui::{Action, ControlLayout, Field, SearchEvent};
 
 /// The Filters the quick-filter chips apply.
 const QUICK_FILTERS: [&str; 5] = ["*.xml", "*.dds", "*.dcb", "Game2.dcb", "aurora"];
@@ -28,10 +25,16 @@ pub(super) fn show(ui: &mut Ui, model: &mut Model) {
     };
     let mut text = browser.search_text().to_owned();
     let texts = model.texts();
-    let label = eyebrow(&texts.get(Text::SearchLabel));
+    let label = texts.get(Text::SearchLabel);
     let hint = texts.get(Text::SearchHint);
     let filters = eyebrow(&texts.get(Text::QuickFilters));
     let problem = filter_problem(texts, &text);
+    let results = if browser.is_searching() {
+        texts.get(Text::StatusSearching)
+    } else {
+        shown(texts, browser.view_len())
+    };
+    let search = Search::new("archive-filter", texts, &label, &hint, &results);
     let mut changed = false;
     let toolbar = Frame::NONE
         .inner_margin(Margin::same(px(TOOLBAR_PADDING)))
@@ -39,17 +42,15 @@ pub(super) fn show(ui: &mut Ui, model: &mut Model) {
             ui.spacing_mut().item_spacing = vec2(TOOLBAR_PADDING, TOOLBAR_PADDING);
             let mut stacked = false;
             ui.horizontal(|ui| {
-                let label = ui.label(label);
                 stacked = !extraction::fit_beside(ui, model, SEARCH_WIDTH);
                 if stacked {
-                    changed |= filter_field(ui, &mut text, (&hint, label.id), problem.as_deref());
+                    changed |= search.show(ui, &mut text, problem.as_deref()).changed();
                     return;
                 }
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     extraction::actions(ui, model);
                     ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                        changed |=
-                            filter_field(ui, &mut text, (&hint, label.id), problem.as_deref());
+                        changed |= search.show(ui, &mut text, problem.as_deref()).changed();
                     });
                 });
             });
@@ -58,21 +59,7 @@ pub(super) fn show(ui: &mut Ui, model: &mut Model) {
             } else {
                 wrapped_actions::record(ui.ctx(), false);
             }
-            ui.horizontal_wrapped(|ui| {
-                ui.label(filters);
-                for chip in QUICK_FILTERS {
-                    let active = text == chip;
-                    let action = Action::toggle(ui.make_persistent_id(chip), chip, active);
-                    if ui.add(action).clicked() {
-                        text = if active {
-                            String::new()
-                        } else {
-                            chip.to_owned()
-                        };
-                        changed = true;
-                    }
-                }
-            });
+            changed |= quick_filters(ui, filters, &mut text);
         });
     hairline_below(ui, toolbar.response.rect);
     if !changed {
@@ -84,79 +71,157 @@ pub(super) fn show(ui: &mut Ui, model: &mut Model) {
     }
 }
 
+fn quick_filters(ui: &mut Ui, label: egui::RichText, text: &mut String) -> bool {
+    ui.horizontal_wrapped(|ui| {
+        ui.label(label);
+        let mut changed = false;
+        for chip in QUICK_FILTERS {
+            let active = text == chip;
+            let action = Action::toggle(ui.make_persistent_id(chip), chip, active);
+            if ui.add(action).clicked() {
+                text.clear();
+                if !active {
+                    text.push_str(chip);
+                }
+                changed = true;
+            }
+        }
+        changed
+    })
+    .inner
+}
+
 pub(super) fn eyebrow(text: &str) -> egui::RichText {
     caps(text, FS_2XS, Weight::Bold, TRACKING_OVERLINE).color(ink::muted())
 }
 
-pub(super) fn field(ui: &mut Ui, text: &mut String, hint: &str, label: Id) -> bool {
-    field_response(ui, text, hint, label).changed()
+pub(super) fn shown(texts: &Texts, count: usize) -> String {
+    texts.format(
+        Text::SearchMatches,
+        &[("number", extraction::number(texts, count))],
+    )
 }
 
-/// Shows the search field of a Filter like [`field`]; with a `problem` the frame is that of an
-/// error and the text appears on hover.
-pub(super) fn filter_field(
-    ui: &mut Ui,
-    text: &mut String,
-    (hint, label): (&str, Id),
-    problem: Option<&str>,
-) -> bool {
-    let response = edit(ui, text, hint, label, problem.is_some());
-    let changed = response.changed();
-    if let Some(problem) = problem {
-        response.on_hover_text(problem);
-    }
-    changed
+pub(super) struct Search<'a> {
+    id: Id,
+    label: &'a str,
+    hint: &'a str,
+    clear: String,
+    results: &'a str,
 }
 
-/// Shows the search field like [`field`] and returns its response.
-pub(super) fn field_response(
-    ui: &mut Ui,
-    text: &mut String,
-    hint: &str,
-    label: Id,
-) -> egui::Response {
-    edit(ui, text, hint, label, false)
+impl<'a> Search<'a> {
+    pub(super) fn new(
+        id: &'static str,
+        texts: &Texts,
+        label: &'a str,
+        hint: &'a str,
+        results: &'a str,
+    ) -> Self {
+        Self {
+            id: Id::unique(id),
+            label,
+            hint,
+            results,
+            clear: texts.get(Text::SearchClear),
+        }
+    }
+
+    pub(super) fn show(
+        &self,
+        ui: &mut Ui,
+        draft: &mut String,
+        problem: Option<&str>,
+    ) -> egui::Response {
+        let status = self.results;
+        let clear = Action::new(self.id.with("clear"), &self.clear).width(ui);
+        let measure = |label: &str| {
+            egui::WidgetText::from(label)
+                .into_galley(
+                    ui,
+                    Some(egui::TextWrapMode::Extend),
+                    f32::INFINITY,
+                    egui::TextStyle::Body,
+                )
+                .size()
+                .x
+                .ceil()
+        };
+        let layout = ControlLayout::new(ui, ControlRole::Search);
+        let space = ui.spacing().item_spacing.x;
+        let reserved = 3.0_f32.mul_add(space, clear + measure(self.label) + measure(status))
+            + layout.minimum.x;
+        let available = ui.available_width();
+        let compact = available < reserved + layout.minimum.x;
+        let width = if compact {
+            available
+        } else {
+            available - reserved
+        };
+        let draw = |ui: &mut Ui| {
+            ui.spacing_mut().text_edit_width = width;
+            let response =
+                Field::search_response(ui, self.id, self.label, draft, &self.clear, status);
+            let mut field = response.response;
+            if response.inner == Some(SearchEvent::Changed) {
+                field.mark_changed();
+            }
+            field.on_hover_text(problem.unwrap_or(self.hint))
+        };
+        let response = if compact {
+            ui.vertical(draw).inner
+        } else {
+            ui.horizontal_wrapped(draw).inner
+        };
+        if let Some(reason) = problem {
+            let warning =
+                super::warning_notice::failure_response(ui, self.id.with("problem"), reason);
+            ui.ctx().accesskit_node_builder(response.id, |node| {
+                node.set_invalid(egui::accesskit::Invalid::True);
+                node.set_error_message(warning.id.accesskit_id());
+            });
+        }
+        response
+    }
 }
 
-fn edit(ui: &mut Ui, text: &mut String, hint: &str, label: Id, refused: bool) -> egui::Response {
-    let bloom = field::bloom_slot(ui);
-    let frame = field::frame_slot(ui);
-    let layout = ControlLayout::new(ui, ControlRole::Search);
-    let edit = TextEdit::singleline(text)
-        .hint_text(
-            egui::RichText::new(hint)
-                .font(layout.font.clone())
-                .italics(),
-        )
-        .font(layout.font)
-        .frame(Frame::NONE.inner_margin(Margin {
-            left: px(SEARCH_PADDING_LEFT),
-            right: px(TOOLBAR_PADDING),
-            top: 0,
-            bottom: 0,
-        }))
-        .min_size(vec2(
-            SEARCH_WIDTH.min(ui.available_width()),
-            layout.minimum.y,
-        ))
-        .desired_width(ui.available_width())
-        .align(egui::Align2::LEFT_CENTER);
-    let response = ui.add(edit).labelled_by(label);
-    if refused {
-        field::paint_error_frame(ui, frame, response.rect);
-    } else {
-        field::paint_frame(ui, frame, response.rect, response.has_focus());
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Language;
+    use egui::{Key, accesskit::Role};
+    use egui_kittest::{Harness, kittest::Queryable};
+
+    #[test]
+    fn escape_and_clear_return_focus_to_the_live_search() {
+        for language in [Language::German, Language::BritishEnglish] {
+            let texts = Texts::new(language);
+            let name = texts.get(Text::SearchLabel);
+            let hint = texts.get(Text::SearchHint);
+            let mut host = Harness::builder().build_ui_state(
+                |ui, state: &mut (String, usize)| {
+                    let results = shown(&texts, usize::from(state.0.is_empty()));
+                    let search = Search::new("live-search", &texts, &name, &hint, &results);
+                    state.1 += usize::from(search.show(ui, &mut state.0, None).changed());
+                },
+                (String::from("missing"), 0),
+            );
+            assert!(
+                host.query_by_role_and_label(Role::Status, &shown(&texts, 0))
+                    .is_some()
+            );
+            host.get_by_role_and_label(Role::SearchInput, &name).focus();
+            host.run();
+            host.key_press(Key::Escape);
+            host.run();
+            assert_eq!(host.state().0, "");
+            assert!(host.get_by_role(Role::SearchInput).is_focused());
+            host.state_mut().0.push_str("again");
+            host.run();
+            host.get_by_label(&texts.get(Text::SearchClear)).click();
+            host.run();
+            assert_eq!(host.state(), &(String::new(), 2));
+            assert!(host.get_by_role(Role::SearchInput).is_focused());
+        }
     }
-    if response.has_focus() {
-        field::paint_bloom(ui, bloom, response.rect);
-    }
-    let icon = Rect::from_min_size(
-        pos2(
-            response.rect.left() + SEARCH_ICON_INSET,
-            response.rect.center().y - ICON / 2.0,
-        ),
-        vec2(ICON, ICON),
-    );
-    indicator::search_icon(ui, icon, ink::muted());
-    response
 }

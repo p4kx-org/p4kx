@@ -6,25 +6,23 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use egui::{Id, ScrollArea, Ui};
-use flieder_egui::i18n::FluentValue;
 
 use super::extraction::number;
-use super::extraction_outcome::{decorate, list_row, ratio};
-use super::record_line::record_line;
+use super::extraction_outcome::{decorate, list_row};
+use super::report;
 use super::source_origin;
-use crate::texts::describe_rename;
+use super::task::Status;
 use crate::theme::desktop::{MODAL_WIDE_WIDTH, MODAL_WIDTH, SECTION_LIST_HEIGHT, row_height};
 use crate::theme::ink;
 use crate::theme::tokens::SPACE_2;
 use crate::widgets::button::Kind;
 use crate::widgets::frames::{self, Tone};
-use crate::widgets::indicator;
 use crate::widgets::placement;
 use crate::widgets::rows::section_header;
 use crate::widgets::tooltip;
 use crate::{
     ExtractionText, Language, Model, RecordExportProgress, RecordExportStage, RecordExportStatus,
-    RecordExportSummary, RecordExportText as T, RenameText, Text, Texts,
+    RecordExportSummary, RecordExportText as T, Text, Texts,
 };
 
 #[path = "record_export_origin_lists.rs"]
@@ -53,7 +51,7 @@ pub(super) fn show(ui: &Ui, model: &mut Model) {
                 .default_width(MODAL_WIDTH)
                 .show(ui.ctx(), |ui| {
                     frames::head(ui, (&title, Tone::Normal), false, None);
-                    cancel = running(ui, texts, progress, cancelling);
+                    cancel = running(texts, progress).window(ui, texts, &title, cancelling);
                 });
             decorate(ui, shown, Tone::Normal);
             ui.ctx().request_repaint_after(REFRESH);
@@ -66,7 +64,7 @@ pub(super) fn show(ui: &Ui, model: &mut Model) {
                 T::SummaryTitle
             };
             close = outcome_window(ui, texts, (OUTCOME, title.into(), Tone::Normal), |ui| {
-                finished(ui, texts, &laid, summary);
+                ui.push_id(run.id(), |ui| finished(ui, texts, &laid, summary));
             });
         }
         RecordExportStatus::Failed(reason) => {
@@ -122,41 +120,17 @@ pub(super) fn outcome_window(
     close
 }
 
-fn running(ui: &mut Ui, texts: &Texts, progress: RecordExportProgress, cancelling: bool) -> bool {
-    let fraction = match progress.stage {
-        RecordExportStage::Writing if progress.total > 0 => {
-            ratio(progress.done as u64, progress.total as u64)
-        }
-        _ => 0.0,
-    };
+fn running(texts: &Texts, progress: RecordExportProgress) -> Status {
     match progress.stage {
-        RecordExportStage::Reading | RecordExportStage::Selecting => {
-            let text = if progress.stage == RecordExportStage::Reading {
-                T::Reading
-            } else {
-                T::Selecting
-            };
-            indicator::waiting(ui, false, &texts.get(text));
-        }
-        RecordExportStage::Writing => {
-            let percent = (fraction * 100.0).floor();
-            let label = texts.format(
-                T::Progress,
-                &[
-                    ("done", number(texts, progress.done.min(progress.total))),
-                    ("total", number(texts, progress.total)),
-                    ("percent", FluentValue::from(f64::from(percent))),
-                ],
-            );
-            indicator::task(ui, &label, Some(fraction), cancelling);
-        }
-    }
-    frames::foot_rule(ui);
-    if cancelling {
-        indicator::waiting(ui, true, &texts.get(ExtractionText::Cancelling));
-        false
-    } else {
-        frames::foot_action(ui, &texts.get(ExtractionText::Cancel), Kind::Ghost)
+        RecordExportStage::Reading => Status::waiting(texts.get(T::Reading)),
+        RecordExportStage::Selecting => Status::waiting(texts.get(T::Selecting)),
+        RecordExportStage::Writing => Status::records(
+            texts,
+            T::Progress,
+            progress.done,
+            progress.total,
+            T::RunningTitle,
+        ),
     }
 }
 
@@ -164,13 +138,7 @@ fn running(ui: &mut Ui, texts: &Texts, progress: RecordExportProgress, cancellin
 struct Laid {
     key: (u64, Language),
     notes: Vec<Note>,
-    failures: Vec<String>,
-    reasons: Vec<usize>,
-    renamed: Vec<String>,
-    skipped: Vec<String>,
-    failed_heading: String,
-    renamed_heading: String,
-    skipped_heading: String,
+    layout: ink::LayoutKey,
 }
 
 impl Laid {
@@ -179,67 +147,17 @@ impl Laid {
         let id = Id::unique("p4kx-record-export-summary");
         if let Some(cached) = ui.data(|data| data.get_temp::<Arc<Self>>(id))
             && cached.key == key
+            && cached.layout == ink::layout_key(ui)
         {
             return cached;
         }
-        let laid = Arc::new(Self::new(key, texts, summary));
-        ui.data_mut(|data| data.insert_temp(id, Arc::clone(&laid)));
-        laid
-    }
-
-    fn new(key: (u64, Language), texts: &Texts, summary: &RecordExportSummary) -> Self {
-        let failures: Vec<String> = summary
-            .failures()
-            .iter()
-            .map(|failure| {
-                record_line(
-                    texts,
-                    T::SummaryFailure,
-                    &failure.record_path,
-                    &failure.guid,
-                    &failure.reason,
-                )
-            })
-            .collect();
-        let reasons = failures
-            .iter()
-            .zip(summary.failures())
-            .map(|(line, failure)| line.len().saturating_sub(failure.reason.len()))
-            .collect();
-        Self {
+        let laid = Arc::new(Self {
             key,
             notes: notes(texts, summary),
-            failures,
-            reasons,
-            renamed: summary
-                .renamed()
-                .iter()
-                .map(|note| {
-                    let reason = describe_rename(texts, note.cause);
-
-                    record_line(
-                        texts,
-                        RenameText::Line,
-                        &note.record_path,
-                        &note.guid,
-                        &reason,
-                    )
-                })
-                .collect(),
-            skipped: summary.skipped().to_vec(),
-            failed_heading: texts.format(
-                T::SummaryFailed,
-                &[("number", number(texts, summary.failures().len()))],
-            ),
-            renamed_heading: texts.format(
-                RenameText::Heading,
-                &[("number", number(texts, summary.renamed().len()))],
-            ),
-            skipped_heading: texts.format(
-                T::SummarySkipped,
-                &[("number", number(texts, summary.skipped().len()))],
-            ),
-        }
+            layout: ink::layout_key(ui),
+        });
+        ui.data_mut(|data| data.insert_temp(id, Arc::clone(&laid)));
+        laid
     }
 }
 
@@ -314,43 +232,15 @@ fn finished(ui: &mut Ui, texts: &Texts, laid: &Laid, summary: &RecordExportSumma
             }
         }
     }
-    list(
+    report::records(
         ui,
-        (&laid.failed_heading, "failed"),
-        &laid.failures,
-        Some(&laid.reasons),
-        true,
+        texts,
+        (T::SummaryFailed, T::SummaryFailure),
+        summary.failures(),
+        summary.renamed(),
     );
-    list(
-        ui,
-        (&laid.renamed_heading, "renamed"),
-        &laid.renamed,
-        None,
-        true,
-    );
-    list(
-        ui,
-        (&laid.skipped_heading, "skipped"),
-        &laid.skipped,
-        None,
-        false,
-    );
+    report::plain(ui, texts, T::SummarySkipped, summary.skipped(), false);
     origin_lists::show(ui, texts, summary);
-}
-
-pub(super) fn list(
-    ui: &mut Ui,
-    heading: (&str, &str),
-    lines: &[String],
-    reasons: Option<&[usize]>,
-    open: bool,
-) {
-    list_rows(ui, heading, lines.len(), open, |ui, index| {
-        if let Some(text) = lines.get(index) {
-            let reason = reasons.and_then(|starts| starts.get(index)).copied();
-            list_row(ui, text, reason);
-        }
-    });
 }
 
 /// Renders only the visible rows with the existing list widgets and desktop metrics.

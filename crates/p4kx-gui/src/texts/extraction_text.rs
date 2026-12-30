@@ -67,6 +67,8 @@ pub enum ExtractionText {
     TextureMipLargest,
     /// The choice of a smaller mip level for the PNG.
     TextureMipLevel,
+    /// A whole mip level in the supported range.
+    TextureMipInvalid,
     /// The switch that also writes the raw Entries of a texture.
     TextureRaw,
     /// The label of the sound formats.
@@ -148,7 +150,7 @@ pub enum ExtractionText {
 
 impl ExtractionText {
     /// Every text, for checks of the Fluent files.
-    pub const ALL: [Self; 68] = [
+    pub const ALL: [Self; 69] = [
         Self::ActionSelected,
         Self::ActionShown,
         Self::ActionAll,
@@ -180,6 +182,7 @@ impl ExtractionText {
         Self::TexturePng,
         Self::TextureMipLargest,
         Self::TextureMipLevel,
+        Self::TextureMipInvalid,
         Self::TextureRaw,
         Self::AudioLabel,
         Self::AudioOgg,
@@ -254,6 +257,7 @@ impl ExtractionText {
             Self::TextureMerge => "extraction-texture-merge",
             Self::TexturePng => "extraction-texture-png",
             Self::TextureMipLargest => "extraction-texture-mip-largest",
+            Self::TextureMipInvalid => "extraction-texture-mip-invalid",
             Self::TextureMipLevel => "extraction-texture-mip-level",
             Self::TextureRaw => "extraction-texture-raw",
             Self::AudioLabel => "extraction-audio-label",

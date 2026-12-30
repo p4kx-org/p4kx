@@ -86,11 +86,11 @@ fn the_movies_of_the_archive_are_listed_off_the_ui_thread() -> TestResult {
 fn a_search_narrows_the_list_by_path() -> TestResult {
     let mut window = listed(Language::BritishEnglish, WINDOW)?;
 
-    window.harness.get_by_role(Role::TextInput).click();
+    window.harness.get_by_role(Role::SearchInput).click();
     window.harness.run_steps(2);
     window
         .harness
-        .get_by_role(Role::TextInput)
+        .get_by_role(Role::SearchInput)
         .type_text("PLAIN");
     window.harness.run_steps(3);
 

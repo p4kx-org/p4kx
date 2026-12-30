@@ -8,13 +8,11 @@ pub(crate) mod button;
 #[cfg(test)]
 mod button_tests;
 pub(crate) mod chip;
-pub(crate) mod choice;
 pub(crate) mod field;
 pub(crate) mod focus;
 pub(crate) mod frames;
 pub(crate) mod indicator;
 pub(crate) mod number;
-pub(crate) mod pagination;
 pub(crate) mod placement;
 pub(crate) mod rows;
 pub(crate) mod scroll_region;

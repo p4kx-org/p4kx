@@ -1,16 +1,17 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use egui::{Label, Response, RichText, ScrollArea, Sense, Ui};
+use egui::{Response, Ui};
+use flieder_egui::design::Message;
+use flieder_egui::feedback::{Property, PropertyEvent};
+use flieder_egui::navigation::{Bar, Event, Item};
 
-use crate::shown_line::display;
-use crate::theme::desktop::XML_ROW_HEIGHT;
+use crate::shown_line::full_text;
 use crate::ui::source_origin;
 use crate::widgets::tooltip;
-use crate::{RecordXmlFieldProvenance, Texts, XmlDocument};
+use crate::{RecordXmlFieldProvenance, Text, Texts, XmlDocument};
 
 const HOVER_FIELDS: usize = 6;
-const MENU_FIELD_ROWS: f32 = 18.0;
 
 #[derive(Clone, Copy)]
 pub(super) enum Evidence<'a> {
@@ -20,16 +21,9 @@ pub(super) enum Evidence<'a> {
 }
 
 impl Evidence<'_> {
-    pub(super) fn sense(self) -> Sense {
-        if matches!(self, Self::Fields(_)) {
-            Sense::click()
-        } else {
-            Sense::hover()
-        }
-    }
-
     pub(super) fn show(
         self,
+        ui: &Ui,
         response: Response,
         texts: &Texts,
         document: &XmlDocument,
@@ -46,11 +40,44 @@ impl Evidence<'_> {
                 let Some(fields) = line_fields(fields, document, line) else {
                     return;
                 };
-                response.context_menu(|ui| evidence_menu(ui, texts, document, fields));
-                if response.hovered() {
+                let id = ui.make_persistent_id(("xml-sources", document.serial(), line));
+                let title = texts.get(Text::FieldSources);
+                let items = [Item::command(line, title.as_str())];
+                let choice = Bar::new(id, &title, &items)
+                    .without_pointer_preselection()
+                    .context_menu(ui, &response);
+                let open = matches!(choice, Some(Event::Activate(_)))
+                    || ui
+                        .data(|data| data.get_temp::<bool>(id))
+                        .unwrap_or_default();
+                let keep = flieder_egui::dialog::preview(
+                    ui,
+                    &response,
+                    open,
+                    &title,
+                    texts.shared(Message::Close),
+                    |ui| {
+                        for (index, field) in fields.iter().enumerate() {
+                            let text = fragment(document, field);
+                            let label = texts.get(source_origin::label(Some(&field.origin)));
+                            if let Some(PropertyEvent::Copy(value)) =
+                                Property::new(id.with(index), &label, Some(&text), "\"\"")
+                                    .copy(&texts.get(Text::PreviewCopy), &text)
+                                    .show(ui)
+                            {
+                                crate::ui::status::copy(ui, value.to_owned());
+                            }
+                        }
+                    },
+                );
+                if open || keep {
+                    ui.data_mut(|data| data.insert_temp(id, keep));
+                }
+                if !open && response.hovered() {
                     tooltip::hover(response, |ui| {
                         for field in fields.iter().take(HOVER_FIELDS) {
-                            evidence_row(ui, texts, document, field);
+                            tooltip::line(ui, texts.get(source_origin::label(Some(&field.origin))));
+                            tooltip::line(ui, fragment(document, field));
                         }
                         if fields.len() > HOVER_FIELDS {
                             ui.label("…");
@@ -76,40 +103,16 @@ fn line_fields<'a>(
     fields.get(first..last).filter(|slice| !slice.is_empty())
 }
 
-fn evidence_menu(
-    ui: &mut Ui,
-    texts: &Texts,
-    document: &XmlDocument,
-    fields: &[RecordXmlFieldProvenance],
-) {
-    ScrollArea::vertical()
-        .max_height(XML_ROW_HEIGHT * MENU_FIELD_ROWS)
-        .show_rows(ui, XML_ROW_HEIGHT, fields.len(), |ui, visible| {
-            for field in fields.get(visible).unwrap_or_default() {
-                evidence_row(ui, texts, document, field);
-            }
-        });
-}
-
-fn evidence_row(
-    ui: &mut Ui,
-    texts: &Texts,
-    document: &XmlDocument,
-    field: &RecordXmlFieldProvenance,
-) {
+fn fragment(document: &XmlDocument, field: &RecordXmlFieldProvenance) -> String {
     let fragment = usize::try_from(field.bytes.start)
         .ok()
         .zip(usize::try_from(field.bytes.end).ok())
         .and_then(|(start, end)| document.bytes().get(start..end));
-    let text = match fragment {
+    match fragment {
         Some([]) => String::from("\"\""),
-        Some(bytes) => display(bytes).text,
+        Some(bytes) => full_text(&String::from_utf8_lossy(bytes)),
         None => String::new(),
-    };
-    ui.horizontal(|ui| {
-        tooltip::line(ui, texts.get(source_origin::label(Some(&field.origin))));
-        ui.add(Label::new(RichText::new(text).monospace()).truncate());
-    });
+    }
 }
 
 #[cfg(test)]

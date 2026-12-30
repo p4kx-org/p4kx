@@ -56,7 +56,7 @@ fn wait_for_the_end(harness: &mut Harness<'_, Model>) -> TestResult {
 }
 
 fn open_dialog(harness: &mut Harness<'_, Model>, menu: &str, entry: &str) {
-    harness.get_by_role_and_label(Role::Button, menu).click();
+    harness.get_by_role_and_label(Role::MenuItem, menu).click();
     harness.run_quiet();
     harness.get_by_label(entry).click();
     harness.run_quiet();
@@ -222,7 +222,7 @@ fn a_typed_filter_selects_the_records_by_record_path() -> TestResult {
         .state()
         .record_export_setup()
         .is_some_and(p4kx_gui::RecordExportSetup::is_ready);
-    let filter = (Role::TextInput, "Record path filter");
+    let filter = (Role::SearchInput, "Record path filter");
     harness.get_by_role_and_label(filter.0, filter.1).click();
     harness.run_quiet();
     harness
@@ -256,7 +256,7 @@ fn the_flat_forms_are_offered_and_write_the_values_file() -> TestResult {
     open_dialog(&mut harness, "Export", "Record export…");
     harness.get_by_label("Values as NDJSON, values.ndjson, one object per value");
     harness.get_by_label("Values as CSV, exact: no byte order mark, no ' before text");
-    let filter = (Role::TextInput, "Record path filter");
+    let filter = (Role::SearchInput, "Record path filter");
     harness.get_by_role_and_label(filter.0, filter.1).click();
     harness.run_quiet();
     harness
@@ -281,7 +281,7 @@ fn the_flat_forms_are_offered_and_write_the_values_file() -> TestResult {
 fn the_running_export_can_be_cancelled_from_its_window() -> TestResult {
     let (_dir, out, mut harness) = window(opened(&many(6000))?);
     open_dialog(&mut harness, "Export", "Record export…");
-    let filter = (Role::TextInput, "Record path filter");
+    let filter = (Role::SearchInput, "Record path filter");
     harness.get_by_role_and_label(filter.0, filter.1).click();
     harness.run_quiet();
     harness
@@ -335,7 +335,7 @@ fn the_dialog_speaks_german() -> TestResult {
 fn an_export_cancelled_while_writing_reports_what_it_wrote() -> TestResult {
     let (_dir, out, mut harness) = window(opened(&many(20000))?);
     open_dialog(&mut harness, "Export", "Record export…");
-    let filter = (Role::TextInput, "Record path filter");
+    let filter = (Role::SearchInput, "Record path filter");
     harness.get_by_role_and_label(filter.0, filter.1).click();
     harness.run_quiet();
     harness

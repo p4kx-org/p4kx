@@ -91,11 +91,11 @@ fn searched(model: &Model) -> bool {
 }
 
 fn type_search(harness: &mut Harness<'_, Model>, text: &str) {
-    harness.get_by_role(Role::TextInput).click();
+    harness.get_by_role(Role::SearchInput).click();
     harness.run_steps(2);
     for character in text.chars() {
         harness
-            .get_by_role(Role::TextInput)
+            .get_by_role(Role::SearchInput)
             .type_text(&character.to_string());
         harness.run_steps(2);
     }

@@ -12,7 +12,7 @@ use crate::theme::desktop::{CHANNEL_GAP, ROW_FONT, row_height};
 use crate::theme::ink;
 use crate::theme::tokens::{SPACE_2, Weight};
 use crate::widgets::indicator::{note_text_rect, row_spinner};
-use crate::widgets::rows::{RowState, focus_inside, paint_row, row_weight};
+use crate::widgets::rows::{RowState, paint_row, row_weight};
 use crate::widgets::text::{line, paint_left, plain};
 use crate::widgets::tooltip::{hover, line as tip};
 use crate::{
@@ -173,7 +173,7 @@ pub(super) fn show_row(
         );
         root_note(ui, (texts, tree, labels), note_rect);
     }
-    focus_inside(ui.painter(), rect, &response);
+    flieder_egui::ViewTheme::focus_inside(ui, &response);
     let clicked = hover(response, |ui| tooltip(ui, texts, tree, row.node)).clicked();
     if clicked && action.is_none() {
         action = Some(RecordAction::Select(row.node));

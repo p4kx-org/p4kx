@@ -11,7 +11,6 @@ use crate::texts::language_name;
 use crate::theme::desktop::{ROW_FONT, TABLE_HEAD_SIZE, TABLE_HEAD_TRACKING};
 use crate::theme::ink;
 use crate::theme::tokens::{Weight, font};
-use crate::widgets::chip;
 use crate::widgets::rows::row_weight;
 use crate::widgets::text::{caps, line};
 use crate::{LocalizationTab, LocalizationTable, LocalizationText, Texts};
@@ -44,7 +43,7 @@ struct Cache {
     key: Option<Key>,
     heads_key: Option<Heads>,
     heads: Vec<Named>,
-    missing: Option<Named>,
+    missing: Option<Arc<str>>,
     cells: HashMap<(u32, usize), Arc<Cell>>,
     active: Option<((u32, usize), Arc<Galley>)>,
 }
@@ -91,7 +90,7 @@ impl Laid {
             let missing = texts.get(LocalizationText::Missing);
             cache.heads_key = Some(heads_key);
             cache.heads = heads(ui, texts, table);
-            cache.missing = Some((Arc::from(missing.as_str()), chip::galley(ui, &missing)));
+            cache.missing = Some(Arc::from(missing));
             cache.key = None;
         }
         if cache.key != Some(key) || cache.cells.len() > MAX_CACHED {
@@ -144,7 +143,7 @@ impl Laid {
         self.lock().heads.get(column).cloned()
     }
 
-    pub(super) fn missing(&self) -> Option<Named> {
+    pub(super) fn missing(&self) -> Option<Arc<str>> {
         self.lock().missing.clone()
     }
 }

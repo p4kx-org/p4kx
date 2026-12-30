@@ -16,7 +16,7 @@ use crate::theme::desktop::{
 };
 use crate::theme::ink;
 use crate::theme::tokens::{Weight, font};
-use crate::widgets::rows::{RowState, focus_inside, paint_divider, paint_table_row};
+use crate::widgets::rows::{RowState, paint_divider, paint_table_row};
 use crate::widgets::scroll_region;
 use crate::widgets::text::{caps, line, paint_left, plain};
 use crate::{ContentResult, ContentSearchTab, ContentSearchText, ScrollText, Texts, format};
@@ -337,7 +337,7 @@ fn show_row(ui: &mut Ui, (texts, result, source): Hit<'_>, laid: &Laid, row: &Ro
         });
         WidgetInfo::selected(Role::Row, true, row.active, name)
     });
-    focus_inside(ui.painter(), rect, &response);
+    flieder_egui::ViewTheme::focus_inside(ui, &response);
     (response.clicked(), response.hovered())
 }
 

@@ -1,67 +1,48 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use egui::epaint::RectShape;
-use egui::layers::ShapeIdx;
-use egui::{Color32, Label, Rect, Sense, Shape, Stroke, StrokeKind, Ui, vec2};
+use egui::{Id, Label, Sense, Ui, vec2};
+use flieder_egui::inputs::{Edit, EditEvent};
 
 use super::indicator::warning_icon;
 use super::text::plain;
 use crate::theme::ink;
-use crate::theme::tokens::{CORNER_CONTROL, FS_XS, GLOW_PRIMARY, REM, Weight};
+use crate::theme::tokens::{FS_XS, REM, Weight};
+
+/// Keeps the initial value for Escape while the host validates live input.
+pub(crate) fn draft(
+    ui: &mut Ui,
+    id: Id,
+    editor: Edit<'_>,
+    current: &str,
+    limit: Option<usize>,
+) -> (Option<String>, bool) {
+    let saved = ui.data_mut(|data| data.remove_temp::<(u64, String)>(id));
+    let frame = ui.ctx().cumulative_frame_nr();
+    let saved = saved
+        .filter(|(last, _)| frame.saturating_sub(*last) <= 1)
+        .map(|(_, text)| text);
+    let initial = saved.as_deref().unwrap_or(current);
+    let mut text = current.to_owned();
+    let event = editor.show(ui, &mut text, initial);
+    if let Some((end, _)) = limit.and_then(|n| text.char_indices().nth(n)) {
+        text.truncate(end);
+    }
+    let changed = text != initial;
+    if changed && event.is_none() {
+        let saved = saved.unwrap_or_else(|| current.to_owned());
+        ui.data_mut(|data| data.insert_temp(id, (frame, saved)));
+    }
+    (
+        (text != current).then_some(text),
+        changed && event == Some(EditEvent::Commit),
+    )
+}
 
 /// The `margin-top` of `.field-error`.
 const ERROR_TOP: f32 = 0.4 * REM;
 /// The `gap` of `.field-error` between the warning glyph and the text.
 const ERROR_GAP: f32 = 0.35 * REM;
-
-/// Reserves the place behind a text field where its fill and border are painted once the field
-/// has its rectangle.
-pub(crate) fn frame_slot(ui: &Ui) -> ShapeIdx {
-    ui.painter().add(Shape::Noop)
-}
-
-/// Reserves the place behind a text field where its bloom is painted while it has focus.
-pub(crate) fn bloom_slot(ui: &Ui) -> ShapeIdx {
-    ui.painter().add(Shape::Noop)
-}
-
-/// Fills `slot` with the `input[type="text"]` frame at `rect`: the control fill and a
-/// `control-border` border that turns `color-primary` when `highlighted`.
-pub(crate) fn paint_frame(ui: &Ui, slot: ShapeIdx, rect: Rect, highlighted: bool) {
-    let border = if highlighted {
-        ink::accent()
-    } else {
-        ink::border()
-    };
-    paint(ui, slot, rect, border);
-}
-
-/// Fills `slot` with the frame of a field that holds an error: the same fill with a
-/// `color-danger` border, as `border-color: var(--color-danger)` on the input.
-pub(crate) fn paint_error_frame(ui: &Ui, slot: ShapeIdx, rect: Rect) {
-    paint(ui, slot, rect, ink::error());
-}
-
-fn paint(ui: &Ui, slot: ShapeIdx, rect: Rect, border: Color32) {
-    ui.painter().set(
-        slot,
-        RectShape::new(
-            rect,
-            CORNER_CONTROL,
-            ink::control(),
-            Stroke::new(ink::edge(), border),
-            StrokeKind::Inside,
-        ),
-    );
-}
-
-/// Paints a continuous focus ring with the profile’s optional glow.
-pub(crate) fn paint_bloom(ui: &Ui, slot: ShapeIdx, rect: Rect) {
-    super::focus::focus_ring(ui, rect, ink::accent(), crate::theme::desktop::FOCUS_OFFSET);
-    ui.painter()
-        .set(slot, ink::glow(GLOW_PRIMARY).as_shape(rect, CORNER_CONTROL));
-}
 
 /// Shows `text` under a field as `.field-error`: `fs-xs` in `color-danger-text` with a warning
 /// glyph in front, a little below the field.

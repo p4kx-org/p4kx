@@ -9,17 +9,15 @@ use flieder_egui::i18n::FluentValue;
 use p4kx_assembly::audio::ExportReport;
 
 use super::extraction::number;
-use super::extraction_outcome::{decorate, ratio};
-use super::record_export_outcome::{list, outcome_window};
+use super::extraction_outcome::decorate;
+use super::record_export_outcome::outcome_window;
+use super::report;
+use super::task::Status;
 use crate::theme::desktop::MODAL_WIDTH;
 use crate::theme::ink;
-use crate::widgets::button::Kind;
 use crate::widgets::frames::{self, Tone};
-use crate::widgets::indicator;
 use crate::widgets::placement;
-use crate::{
-    ExtractionText, Model, SoundsExport, SoundsExportStatus, SoundsText as T, Text, Texts,
-};
+use crate::{Model, SoundsExport, SoundsExportStatus, SoundsText as T, Text, Texts};
 
 const REFRESH: Duration = Duration::from_millis(100);
 
@@ -46,7 +44,7 @@ pub(super) fn show(ui: &Ui, model: &mut Model) {
                 .default_width(MODAL_WIDTH)
                 .show(ui.ctx(), |ui| {
                     frames::head(ui, (&title, Tone::Normal), false, None);
-                    cancel = running(ui, texts, (done, total), cancelling);
+                    cancel = running(texts, (done, total)).window(ui, texts, &title, cancelling);
                 });
             decorate(ui, shown, Tone::Normal);
             ui.ctx().request_repaint_after(REFRESH);
@@ -95,33 +93,8 @@ pub(super) fn show(ui: &Ui, model: &mut Model) {
     }
 }
 
-fn running(ui: &mut Ui, texts: &Texts, (done, total): (usize, usize), cancelling: bool) -> bool {
-    let fraction = if total > 0 {
-        ratio(done.min(total) as u64, total as u64)
-    } else {
-        0.0
-    };
-    if total == 0 {
-        indicator::waiting(ui, false, &texts.get(T::ExportPlanning));
-    } else {
-        let percent = (fraction * 100.0).floor();
-        let label = texts.format(
-            T::ExportProgress,
-            &[
-                ("done", number(texts, done.min(total))),
-                ("total", number(texts, total)),
-                ("percent", FluentValue::from(f64::from(percent))),
-            ],
-        );
-        indicator::task(ui, &label, Some(fraction), cancelling);
-    }
-    frames::foot_rule(ui);
-    if cancelling {
-        indicator::waiting(ui, true, &texts.get(ExtractionText::Cancelling));
-        false
-    } else {
-        frames::foot_action(ui, &texts.get(ExtractionText::Cancel), Kind::Ghost)
-    }
+fn running(texts: &Texts, (done, total): (usize, usize)) -> Status {
+    Status::records(texts, T::ExportProgress, done, total, T::ExportPlanning)
 }
 
 #[expect(clippy::too_many_lines, reason = "one list per kind of outcome")]
@@ -203,31 +176,31 @@ fn finished(
             ],
         )
     };
-    list(
+    report::formatted(
         ui,
+        texts,
         (&heading(T::SummaryFailed, failures.len()), "sounds-failed"),
         &failures,
-        None,
         true,
     );
-    list(
+    report::formatted(
         ui,
+        texts,
         (
             &heading(T::SummaryReceiptFailed, receipt_failures.len()),
             "sounds-receipts-failed",
         ),
         &receipt_failures,
-        None,
         true,
     );
-    list(
+    report::formatted(
         ui,
+        texts,
         (
             &heading(T::SummaryUnconverted, unconverted.len()),
             "sounds-unconverted",
         ),
         &unconverted,
-        None,
         false,
     );
 }

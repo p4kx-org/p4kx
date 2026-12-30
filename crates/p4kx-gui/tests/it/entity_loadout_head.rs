@@ -67,7 +67,8 @@ fn the_small_touch_window_can_scroll_to_a_loadout_port() -> TestResult {
     let room = regions.work_room.ok_or("missing scroll range")?;
     assert!(
         room.contains_rect(harness.get_by_label(include).rect()),
-        "{room:?}"
+        "{room:?} {:?}",
+        harness.get_by_label(include).rect()
     );
     harness.hover_at(work.left_center() + vec2(4.0, 0.0));
     harness.event(egui::Event::MouseWheel {
@@ -196,15 +197,20 @@ fn junction(harness: &Harness<'_, Model>) -> Result<Pos2, Box<dyn std::error::Er
         })
         .max_by(|(a, b, _), (c, d, _)| (b.y - a.y).total_cmp(&(d.y - c.y)))
         .ok_or("missing vertical list divider")?;
+    let handle = harness
+        .query_all_by_role(Role::Splitter)
+        .map(|node| node.rect())
+        .find(|rect| rect.height() > rect.width() && (rect.center().x - bottom.x).abs() <= width)
+        .ok_or("the list divider must have a matching resize target")?;
     let (left, _, _) = lines
         .find(|(a, b, _)| {
             (a.y - b.y).abs() < f32::EPSILON
                 && a.y > top.y
                 && a.y < name.y
-                && (a.x - bottom.x).abs() <= width
+                && (a.x - handle.right()).abs() <= width
                 && b.x > name.x
         })
-        .ok_or("the preview divider must meet the list divider")?;
+        .ok_or("the preview divider must meet the list resize target")?;
     Ok(Pos2::new(top.x, left.y))
 }
 

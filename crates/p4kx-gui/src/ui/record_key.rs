@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use egui::text::TextWrapping;
-use egui::{Galley, Rect, Ui, pos2};
+use egui::{Galley, Rect, Ui};
 
 use crate::shown_line::escaped_job;
 use crate::theme::desktop::ROW_FONT;
@@ -22,7 +22,7 @@ pub(super) enum Trailer {
     /// The text of a localisation key.
     Text(Arc<Galley>),
     /// The mark of a key without a text.
-    Missing(Arc<Galley>),
+    Missing(String),
 }
 
 impl Trailer {
@@ -41,26 +41,17 @@ impl Trailer {
                 job.wrap = TextWrapping::truncate_at_width(room);
                 Some(Self::Text(ui.fonts_mut(|fonts| fonts.layout_job(job))))
             }
-            KeyText::Missing => Some(Self::Missing(chip::galley(
-                ui,
-                &texts.get(LocalizationText::Missing),
-            ))),
+            KeyText::Missing => Some(Self::Missing(texts.get(LocalizationText::Missing))),
         }
     }
 
     /// Paints the trailer in `cell`, starting at its left edge.
-    pub(super) fn paint(&self, ui: &Ui, cell: Rect) {
+    pub(super) fn paint(&self, ui: &mut Ui, cell: Rect) {
         match self {
             Self::Type(galley) => paint_left(ui, cell, Arc::clone(galley), ink::muted()),
             Self::Text(galley) => paint_left(ui, cell, Arc::clone(galley), ink::text()),
-            Self::Missing(galley) => {
-                chip::paint_clipped(
-                    ui,
-                    pos2(cell.left(), cell.center().y),
-                    Arc::clone(galley),
-                    Tone::Warning,
-                    cell,
-                );
+            Self::Missing(label) => {
+                chip::show(ui, cell, label, Tone::Warning);
             }
         }
     }

@@ -3,7 +3,7 @@
 
 use egui::Ui;
 
-use super::{list, list_row, list_rows, number};
+use super::{list_row, list_rows, number, report};
 use crate::{ExtractionText, RecordExportSummary, RecordExportText, Texts};
 
 pub(super) fn show(ui: &mut Ui, texts: &Texts, summary: &RecordExportSummary) {
@@ -29,12 +29,11 @@ pub(super) fn show(ui: &mut Ui, texts: &Texts, summary: &RecordExportSummary) {
             },
         );
     }
-    let failures = summary.origin_failures();
-    if !failures.is_empty() {
-        let label = texts.format(
-            RecordExportText::SummaryOriginFailures,
-            &[("number", number(texts, failures.len()))],
-        );
-        list(ui, (&label, "record origin failures"), failures, None, true);
-    }
+    report::plain(
+        ui,
+        texts,
+        RecordExportText::SummaryOriginFailures,
+        summary.origin_failures(),
+        true,
+    );
 }

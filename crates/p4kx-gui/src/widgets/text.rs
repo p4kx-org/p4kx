@@ -4,13 +4,12 @@
 use std::sync::Arc;
 
 use egui::{
-    Align2, Color32, CursorIcon, Galley, OpenUrl, Rect, Response, RichText, Role, Sense, Stroke,
-    TextStyle, TextWrapMode, Ui, WidgetInfo, WidgetText, pos2,
+    Align2, Color32, Galley, OpenUrl, Rect, Response, RichText, Stroke, TextStyle, TextWrapMode,
+    Ui, WidgetText,
 };
 
-use crate::theme::desktop::{FOCUS_OFFSET, FOCUS_WIDTH};
 use crate::theme::ink;
-use crate::theme::tokens::{FS_XS, Weight, font};
+use crate::theme::tokens::{Weight, font};
 
 /// Formats a label with the active design’s case and tracking.
 pub(crate) fn caps(text: &str, size: f32, weight: Weight, tracking: f32) -> RichText {
@@ -50,25 +49,7 @@ pub(crate) fn paint_right(ui: &Ui, rect: Rect, galley: Arc<Galley>, color: Color
 
 /// Shows a link to `url` in the theme's link colours and opens it on a click.
 pub(crate) fn link(ui: &mut Ui, text: &str, url: &str) -> Response {
-    let galley = line(ui, plain(text, FS_XS, Weight::Bold), f32::INFINITY);
-    let (rect, response) = ui.allocate_exact_size(galley.size(), Sense::click());
-    response.widget_info(|| WidgetInfo::labeled(Role::Link, true, text));
-    let hovered = response.hovered();
-    let color = if hovered {
-        ink::accent_hover()
-    } else {
-        ink::accent()
-    };
-    ui.painter().galley(rect.min, galley, color);
-    if hovered || ink::branded() {
-        let y = rect.bottom();
-        ui.painter()
-            .hline(rect.x_range(), y, Stroke::new(FOCUS_WIDTH / 2.0, color));
-    }
-    if response.has_focus() {
-        super::focus::focus_ring_square(ui, rect, ink::accent(), FOCUS_OFFSET);
-    }
-    let response = response.on_hover_cursor(CursorIcon::PointingHand);
+    let response = ui.add(flieder_egui::Action::link(ui.make_persistent_id(url), text));
     if response.clicked() {
         ui.ctx().open_url(OpenUrl::new_tab(url));
     }
@@ -82,9 +63,4 @@ pub(crate) fn hairline_below(ui: &Ui, rect: Rect) {
         rect.bottom() - 0.5,
         Stroke::new(1.0, ink::rule()),
     );
-}
-
-/// Returns the top-left position at which a `size` square is centred in `rect`.
-pub(crate) fn centred(rect: Rect, size: f32) -> egui::Pos2 {
-    pos2(rect.center().x - size / 2.0, rect.center().y - size / 2.0)
 }

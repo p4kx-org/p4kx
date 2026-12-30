@@ -79,6 +79,7 @@ enum HelpWindow {
 
 /// The whole state of the window, independent of how it is drawn.
 pub struct Model {
+    pub(crate) confirmations: flieder_egui::status::Queue,
     texts: Texts,
     pub(crate) appearance: crate::theme::Profile,
     channels: ChannelList,
@@ -164,6 +165,7 @@ impl Model {
     #[must_use]
     pub fn new(language: Language) -> Self {
         Self {
+            confirmations: flieder_egui::status::Queue::default(),
             texts: Texts::new(language),
             appearance: crate::theme::Profile::default(),
             channels: ChannelList::default(),

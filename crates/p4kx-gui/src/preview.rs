@@ -33,7 +33,6 @@ pub use audio::{AudioPreview, AudioStatus, SoundInfo, SoundStatus, is_wem_path};
 pub(crate) use bank_cache::BankCache;
 pub use bank_sound::BankSound;
 pub use contents::PreviewContents;
-pub(crate) use contents::{HEX_ROW_LEN, printable};
 pub use entry_preview_provenance::EntryPreviewProvenance;
 pub use image::{ImagePreview, ImageStatus, MipStatus};
 pub use image_provenance::{ImageHeaderProvenance, ImageMipProvenance};
@@ -61,7 +60,7 @@ pub const PREVIEW_SIZE_LIMIT: u64 = 256 * 1024 * 1024;
 pub const PREVIEW_READ_LIMIT: usize = 1024 * 1024;
 
 /// The tab a preview is shown in.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub enum PreviewTab {
     /// The data decoded as text, line by line.
     #[default]

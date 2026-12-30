@@ -12,7 +12,7 @@ use crate::theme::desktop::{CELL_PADDING_X, CHANGE_COLUMN, CHANGE_SIZE_COLUMN, r
 use crate::theme::ink;
 use crate::theme::tokens::{FS_XS, Weight};
 use crate::widgets::chip;
-use crate::widgets::rows::{RowState, focus_inside, row_weight};
+use crate::widgets::rows::{RowState, row_weight};
 use crate::widgets::table_row::RowSlots;
 use crate::widgets::text::{line, paint_left, paint_right, plain};
 use crate::widgets::tooltip;
@@ -47,6 +47,50 @@ pub(super) fn show(
     let left = ui.max_rect().left();
     let body_top = ui.cursor().top() + row_height();
     ui.spacing_mut().item_spacing = Vec2::ZERO;
+    let focus_ui = ui.new_child(egui::UiBuilder::new());
+    changes_table(ui, reveal)
+        .header(row_height(), |mut header| {
+            for (index, (column, _)) in COLUMNS.into_iter().enumerate() {
+                header.col(|ui| {
+                    let start = if index == 0 {
+                        left
+                    } else {
+                        ui.max_rect().left()
+                    };
+                    head_fill(ui, start);
+                    let sort = view.sort();
+                    let sorted = (sort.column == column).then_some(sort.direction);
+                    if sort_header(ui, sorted, cache.head(index)) {
+                        action = Some(ListAction::Sort(column));
+                    }
+                });
+            }
+        })
+        .body(|body| {
+            regions::rows(body, row_height(), view.shown().len(), |row| {
+                let index = row.index();
+                let (clicked, is_hovered) = show_row(
+                    &focus_ui,
+                    row,
+                    (texts, view),
+                    &mut cache,
+                    hovered == Some(index),
+                );
+                action = clicked.or_else(|| action.take());
+                if is_hovered {
+                    hovered_now = Some(index);
+                }
+            });
+        });
+    cache.store(ui);
+    remember_hovered(ui, hovered_id, hovered_now);
+    if view.shown().is_empty() && !view.is_filtering() {
+        empty_note(ui, texts, view, pos2(left, body_top));
+    }
+    action
+}
+
+fn changes_table(ui: &mut Ui, reveal: Option<usize>) -> TableBuilder<'_> {
     let mut table = TableBuilder::new(ui);
     if let Some(row) = reveal {
         table = table.scroll_to_row(row, None);
@@ -63,42 +107,6 @@ pub(super) fn show(
         .column(Column::remainder().at_least(160.0).clip(true))
         .column(Column::initial(CHANGE_SIZE_COLUMN).at_least(80.0))
         .column(Column::initial(CHANGE_SIZE_COLUMN).at_least(80.0))
-        .header(row_height(), |mut header| {
-            for (index, (column, _)) in COLUMNS.into_iter().enumerate() {
-                header.col(|ui| {
-                    head_fill(
-                        ui,
-                        if index == 0 {
-                            left
-                        } else {
-                            ui.max_rect().left()
-                        },
-                    );
-                    let sort = view.sort();
-                    let sorted = (sort.column == column).then_some(sort.direction);
-                    if sort_header(ui, sorted, cache.head(index)) {
-                        action = Some(ListAction::Sort(column));
-                    }
-                });
-            }
-        })
-        .body(|body| {
-            regions::rows(body, row_height(), view.shown().len(), |row| {
-                let index = row.index();
-                let (clicked, is_hovered) =
-                    show_row(row, (texts, view), &mut cache, hovered == Some(index));
-                action = clicked.or_else(|| action.take());
-                if is_hovered {
-                    hovered_now = Some(index);
-                }
-            });
-        });
-    cache.store(ui);
-    remember_hovered(ui, hovered_id, hovered_now);
-    if view.shown().is_empty() && !view.is_filtering() {
-        empty_note(ui, texts, view, pos2(left, body_top));
-    }
-    action
 }
 
 fn remember_hovered(ui: &Ui, id: Id, row: Option<usize>) {
@@ -113,6 +121,7 @@ fn remember_hovered(ui: &Ui, id: Id, row: Option<usize>) {
 }
 
 fn show_row(
+    focus_ui: &Ui,
     mut row: TableRow<'_, '_>,
     (texts, view): (&Texts, &ComparisonView),
     cache: &mut RowCache,
@@ -164,7 +173,7 @@ fn show_row(
     }
     let response = row.response();
     if let Some(slots) = slots {
-        slots.paint(&response, state, index % 2 == 1);
+        slots.paint(focus_ui, &response, state, index % 2 == 1);
     }
     let is_hovered = response.hovered();
     let clicked = finish_row(&response, texts, &change, active);
@@ -190,11 +199,7 @@ fn finish_row(
         );
         WidgetInfo::selected(Role::Row, true, active, name)
     });
-    focus_inside(
-        &response.ctx.layer_painter(response.layer_id),
-        response.rect,
-        response,
-    );
+
     tooltip::hover(response.clone(), |ui| {
         tooltip::line(ui, change.path());
     })

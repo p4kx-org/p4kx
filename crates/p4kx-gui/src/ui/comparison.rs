@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
+use super::task::{self, Status};
 use egui::{Align, Layout, Margin, Panel, Ui, UiBuilder, vec2};
-use flieder_egui::i18n::FluentValue;
+use flieder_egui::progress::Task;
 
 use super::archive_picker::{self, Picked};
 use super::search::eyebrow;
@@ -10,19 +11,16 @@ use super::{
     Dialog, Requests, comparison_diff, comparison_lists, comparison_schema, comparison_summary,
     comparison_table, panes, record_fields,
 };
-use crate::theme::desktop::{
-    COMPARISON_PROGRESS_WIDTH, PREVIEW_MIN_HEIGHT, SPINNER, TOOLBAR_PADDING,
-};
+use crate::theme::desktop::{COMPARISON_PROGRESS_WIDTH, PREVIEW_MIN_HEIGHT, TOOLBAR_PADDING};
 use crate::theme::ink;
 use crate::theme::tokens::{FS_SM, Weight};
 use crate::widgets::button::{self, Kind, Size};
 use crate::widgets::frames::{self, px};
-use crate::widgets::indicator;
 use crate::widgets::text::plain;
 use crate::widgets::toggle;
 use crate::{
     ComparisonSide, ComparisonStage, ComparisonStatus, ComparisonText, Model, RecordChangeText,
-    RecordChangeView, Text, Texts, format,
+    RecordChangeView, Texts,
 };
 
 const SIDES: [(ComparisonSide, ComparisonText); 2] = [
@@ -88,7 +86,7 @@ fn setup(ui: &mut Ui, model: &mut Model, requests: &mut Requests) {
         for (side, text) in SIDES {
             let label = model.texts().get(text);
             let current = model.comparison().archive(side);
-            if let Some(choice) = archive_picker::show(ui, model, &label, current, width) {
+            if let Some(choice) = archive_picker::show(ui, model, side, &label, current, width) {
                 picked = Some((side, choice));
             }
         }
@@ -141,78 +139,56 @@ fn actions(ui: &mut Ui, model: &mut Model) {
 
 fn progress(ui: &mut Ui, model: &Model) {
     let texts = model.texts();
-    let (text, colour, fraction) = match model.comparison().status() {
+    let name = texts.get(ComparisonText::Start);
+    match model.comparison().status() {
         ComparisonStatus::Running(stage) => {
-            let (text, fraction) = stage_text(texts, stage);
-            (text, ink::text(), fraction)
+            let status = stage_text(texts, stage);
+            ui.vertical(|ui| {
+                ui.set_max_width(ui.available_width().min(COMPARISON_PROGRESS_WIDTH));
+                task::show(ui, &name, task::phase(&status.label, status.count));
+            });
         }
-        ComparisonStatus::Cancelled => (texts.get(ComparisonText::Cancelled), ink::muted(), None),
-        ComparisonStatus::Failed(Some(reason)) => (
-            texts.format(
-                ComparisonText::Failed,
-                &[("reason", reason.to_owned().into())],
-            ),
-            ink::error(),
-            None,
-        ),
-        ComparisonStatus::Failed(None) => (texts.get(ComparisonText::Stopped), ink::error(), None),
-        ComparisonStatus::Idle | ComparisonStatus::Finished(_) => return,
-    };
-    ui.horizontal(|ui| {
-        if model.comparison().is_running() {
-            match fraction {
-                Some(fraction) => {
-                    let width = ui.available_width().min(COMPARISON_PROGRESS_WIDTH);
-                    indicator::progress(ui, fraction, false, width);
-                }
-                None => indicator::spinner(ui, SPINNER),
-            }
+        ComparisonStatus::Cancelled => {
+            ui.label(
+                plain(texts.get(ComparisonText::Cancelled), FS_SM, Weight::Regular)
+                    .color(ink::muted()),
+            );
         }
-        ui.label(plain(text, FS_SM, Weight::Regular).color(colour));
-    });
-}
-
-fn stage_text(texts: &Texts, stage: ComparisonStage) -> (String, Option<f32>) {
-    match stage {
-        ComparisonStage::Opening => (texts.get(ComparisonText::Opening), None),
-        ComparisonStage::Preparing => (texts.get(ComparisonText::Preparing), None),
-        ComparisonStage::Comparing { done, total } => {
-            counted(texts, ComparisonText::Progress, (done, total))
+        ComparisonStatus::Failed(reason) => {
+            let label = reason.map_or_else(
+                || texts.get(ComparisonText::Stopped),
+                |reason| {
+                    texts.format(
+                        ComparisonText::Failed,
+                        &[("reason", reason.to_owned().into())],
+                    )
+                },
+            );
+            task::show(ui, &name, Task::Failed(&label));
         }
-        ComparisonStage::ComparingRecords { done, total } => {
-            counted(texts, RecordChangeText::Progress, (done, total))
-        }
+        ComparisonStatus::Idle | ComparisonStatus::Finished(_) => {}
     }
 }
 
-fn counted(
-    texts: &Texts,
-    progress: impl Into<Text>,
-    (done, total): (usize, usize),
-) -> (String, Option<f32>) {
-    let language = texts.language();
-    let count = |value: usize| u64::try_from(value).unwrap_or(u64::MAX);
-    let percent = count(done)
-        .saturating_mul(100)
-        .checked_div(count(total))
-        .unwrap_or(0)
-        .min(100);
-    let number =
-        |value: usize| -> FluentValue<'static> { format::number(count(value), language).into() };
-    let text = texts.format(
-        progress,
-        &[
-            ("done", number(done)),
-            ("total", number(total)),
-            ("percent", percent.to_string().into()),
-        ],
-    );
-    #[expect(
-        clippy::cast_precision_loss,
-        reason = "a percentage needs no more than f32 precision"
-    )]
-    let fraction = percent as f32 / 100.0;
-    (text, Some(fraction))
+fn stage_text(texts: &Texts, stage: ComparisonStage) -> Status {
+    match stage {
+        ComparisonStage::Opening => Status::waiting(texts.get(ComparisonText::Opening)),
+        ComparisonStage::Preparing => Status::waiting(texts.get(ComparisonText::Preparing)),
+        ComparisonStage::Comparing { done, total } => Status::records(
+            texts,
+            ComparisonText::Progress,
+            done,
+            total,
+            ComparisonText::Preparing,
+        ),
+        ComparisonStage::ComparingRecords { done, total } => Status::records(
+            texts,
+            RecordChangeText::Progress,
+            done,
+            total,
+            ComparisonText::Preparing,
+        ),
+    }
 }
 
 fn empty(ui: &mut Ui, texts: &Texts) {

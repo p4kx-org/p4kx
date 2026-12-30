@@ -116,8 +116,11 @@ the window stays responsive while it loads.
   Above the view a facts bar gives the
   vertices, the triangles and the size in metres. Drag to orbit, drag with the right mouse button
   (or Shift) to pan, and use the wheel to zoom; once the view has the keyboard focus, the arrow
-  keys orbit, Shift and the arrow keys pan, `+` and `-` zoom and Home resets. **Reset view** frames
-  the model again. A model with more than 4,000,000 vertices or 8,000,000 triangles, or a model
+  keys orbit, Shift and the arrow keys pan, `+` and `-` zoom and Home resets. **Reset view** in
+  the toolbar above the model restores the initial framing. Pressing it again leaves the
+  camera in place. In **Info**, choose **Show field sources** to copy individual values
+  and inspect their sources where available. Escape returns to the preview.
+  A model with more than 4,000,000 vertices or 8,000,000 triangles, or a model
   file or companion above 256 MiB, is not shown. If the graphics device cannot draw the view or
   is lost, the tab says so and the rest of the window keeps working. Enlarge the preview by
   dragging the divider above it to see more of the model.
@@ -389,9 +392,11 @@ Escape closes the list and Ctrl+Space opens it again. The names are read once pe
 background when the editor first gets the focus.
 
 **Save Query…** keeps the Query of the editor under a name in the settings, so it is there again
-after a restart; saving under a name already taken replaces that Query. The saved Queries are
-listed under the editor: a click on one puts it into the editor and runs it, **Rename** and
-**Delete** change the list. A settings file larger than 16 MiB is not read, and saved Queries
+after a restart. Saving under a name already taken replaces that Query. Click a saved Query
+under the editor to load and run it. Use the arrow keys to reach a row and Shift+F10 to open
+its menu. **Rename** and **Delete** act on the chosen row. Delete opens a confirmation with
+**Cancel** focused. Escape dismisses it. If you delete the last Query, focus returns to the
+editor. A settings file larger than 16 MiB is not read, and saved Queries
 in it that are damaged, nameless, empty, longer than 65,536 bytes or beyond the 200th are left
 out.
 
@@ -523,7 +528,10 @@ encryption marker for the game's source inputs.
 ## The window
 
 - The tab bar has **Browse**, **Comparison**, **Query**, **Localisation**, **Tags**, **Search**,
-  **Entities**, **Sounds**, **Characters** and **UI**. The sidebar lists the detected Channels
+  **Entities**, **Sounds**, **Characters** and **UI**. When space runs out, **Workspace**
+  shows the selected tab and opens a list of the others. In the **Entities** tree, press
+  Shift+F10 and choose **Record path** to copy the path or select that Entity.
+- The sidebar lists the detected Channels
   (Archive menu: **Open Archive…**, **Open DataForge file…** for a `Game2.dcb` kept on its own,
   **Add folder…**, **Add Archive…**, **Convert folder…**, **Recent Archives**), or you
   drop a `Data.p4k` on the window. A DataForge file opens as its DataForge only: no Entry table,

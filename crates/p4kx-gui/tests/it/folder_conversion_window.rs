@@ -91,7 +91,7 @@ fn the_archive_menu_asks_for_the_input_folder() {
     let mut harness = harness(Model::new(Language::BritishEnglish), [1400.0, 900.0]);
 
     harness
-        .get_by_role_and_label(Role::Button, "Archive")
+        .get_by_role_and_label(Role::MenuItem, "Archive")
         .click();
     harness.run_quiet();
     harness.get_by_label("Convert folder…").click();

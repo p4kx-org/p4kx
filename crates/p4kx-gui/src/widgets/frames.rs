@@ -368,34 +368,6 @@ fn corner_arc(centre: Pos2, radius: f32, start: f32) -> impl Iterator<Item = Pos
     })
 }
 
-/// Returns the clockwise outline of a box, from the top-left corner.
-fn rounded_outline(rect: Rect) -> Vec<Pos2> {
-    let radius = f32::from(RADIUS_BOX_POINTS);
-    let corners = [
-        (pos2(rect.left() + radius, rect.top() + radius), 2.0),
-        (pos2(rect.right() - radius, rect.top() + radius), 3.0),
-        (pos2(rect.right() - radius, rect.bottom() - radius), 0.0),
-        (pos2(rect.left() + radius, rect.bottom() - radius), 1.0),
-    ];
-    let quarter = std::f32::consts::FRAC_PI_2;
-    let mut outline = Vec::with_capacity(4 * (usize::from(ARC_STEPS) + 1) + 1);
-    for (centre, start) in corners {
-        for step in 0..=ARC_STEPS {
-            let angle = (start + f32::from(step) / f32::from(ARC_STEPS)) * quarter;
-            outline.push(centre + radius * vec2(angle.cos(), angle.sin()));
-        }
-    }
-    outline.extend(outline.first().copied());
-    outline
-}
-
-/// Paints a dashed hairline around `rect` in `colour`, following the `radius-sm` corner.
-pub(crate) fn dashed(ui: &Ui, rect: Rect, colour: Color32) {
-    let stroke = Stroke::new(1.0, colour);
-    ui.painter()
-        .extend(Shape::dashed_line(&rounded_outline(rect), stroke, 4.0, 4.0));
-}
-
 /// The id of a modal from a fixed `name`.
 pub(crate) fn modal_id(name: &'static str) -> Id {
     Id::unique(name)

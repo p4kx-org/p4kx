@@ -10,7 +10,7 @@ use std::path::PathBuf;
 use egui::os::OperatingSystem;
 use egui::{Key, Modifiers};
 use egui_kittest::Harness;
-use egui_kittest::kittest::Queryable;
+use egui_kittest::kittest::{NodeT, Queryable};
 use p4kx_gui::{Language, Model, ui};
 use p4kx_testkit::{ArchiveBuilder, TestEntry};
 use tempfile::TempDir;
@@ -98,7 +98,10 @@ fn the_menu_entry_extracts_with_the_platform_shortcut_label() -> TestResult {
         check_first(&mut harness)?;
         harness.get_by_label("Archive").click_accesskit();
         harness.run_quiet();
-        click_shown_once(&mut harness, &format!("Extract selected… {hint}"))?;
+        let item =
+            harness.get_by_role_and_label(egui::accesskit::Role::MenuItem, "Extract selected…");
+        assert_eq!(item.accesskit_node().data().keyboard_shortcut(), Some(hint));
+        click_shown_once(&mut harness, "Extract selected…")?;
         harness.run_quiet();
         assert!(
             harness.state().extraction_setup().is_some(),
@@ -145,7 +148,9 @@ fn the_menu_entry_opens_the_archive_again() -> TestResult {
 
     harness.get_by_label("Archive").click_accesskit();
     harness.run_quiet();
-    click_shown_once(&mut harness, "Reload F5")?;
+    let item = harness.get_by_role_and_label(egui::accesskit::Role::MenuItem, "Reload");
+    assert_eq!(item.accesskit_node().data().keyboard_shortcut(), Some("F5"));
+    click_shown_once(&mut harness, "Reload")?;
     wait_until(&mut harness, reopened)?;
 
     assert_eq!(checked(&harness), 0, "a fresh index");

@@ -6,26 +6,18 @@
 use std::time::Duration;
 
 use egui::{Id, Ui};
-use flieder_egui::i18n::FluentValue;
 
 use super::catalog_wording::Wording;
-use super::extraction::number;
-use super::extraction_outcome::{decorate, ratio};
+use super::extraction_outcome::decorate;
+use super::task::Status;
 use crate::theme::desktop::MODAL_WIDTH;
-use crate::theme::tokens::SPACE_3;
-use crate::widgets::button::Kind;
 use crate::widgets::frames::{self, Tone};
-use crate::widgets::indicator;
 use crate::widgets::placement;
-use crate::{
-    CatalogExport, CatalogExportProgress, CatalogExportStage, CatalogText as T, ExtractionText,
-    Texts,
-};
+use crate::{CatalogExport, CatalogExportProgress, CatalogExportStage, CatalogText as T, Texts};
 
 const REFRESH: Duration = Duration::from_millis(100);
 const WINDOW: &str = "catalog-run";
 
-/// Shows the non-modal progress window; returns whether Cancel was pressed.
 pub(super) fn running_window(
     ui: &Ui,
     texts: &Texts,
@@ -44,7 +36,8 @@ pub(super) fn running_window(
         .default_width(MODAL_WIDTH)
         .show(ui.ctx(), |ui| {
             frames::head(ui, (&title, Tone::Normal), false, None);
-            cancel = running(ui, texts, (progress, path, wording), cancelling);
+            cancel =
+                running(texts, (progress, path, wording)).window(ui, texts, &title, cancelling);
         });
     decorate(ui, shown, Tone::Normal);
     ui.ctx().request_repaint_after(REFRESH);
@@ -52,11 +45,9 @@ pub(super) fn running_window(
 }
 
 fn running(
-    ui: &mut Ui,
     texts: &Texts,
     (progress, path, wording): (CatalogExportProgress, &str, Wording),
-    cancelling: bool,
-) -> bool {
+) -> Status {
     let step = match (progress.stage, wording.building) {
         (CatalogExportStage::Reading, _) => Some(texts.get(T::Reading)),
         (CatalogExportStage::Writing, _) => {
@@ -66,38 +57,13 @@ fn running(
         (CatalogExportStage::Building, None) if progress.total == 0 => Some(texts.get(T::Reading)),
         (CatalogExportStage::Building, None) => None,
     };
-    match step {
-        Some(step) => {
-            indicator::waiting(ui, false, &step);
-            ui.add_space(SPACE_3);
-        }
-        None => records(ui, texts, progress, cancelling),
+    if let Some(step) = step {
+        return Status::waiting(step);
     }
-    frames::foot_rule(ui);
-    if cancelling {
-        indicator::waiting(ui, true, &texts.get(ExtractionText::Cancelling));
-        false
-    } else {
-        frames::foot_action(ui, &texts.get(ExtractionText::Cancel), Kind::Ghost)
-    }
-}
-
-/// Shows the Records checked so far and the bar of their share.
-fn records(ui: &mut Ui, texts: &Texts, progress: CatalogExportProgress, cancelling: bool) {
-    let fraction = ratio(progress.done as u64, progress.total as u64);
-    let percent = (fraction * 100.0).floor();
     let line = if progress.crafting {
         T::CraftingProgress
     } else {
         T::Progress
     };
-    let label = texts.format(
-        line,
-        &[
-            ("done", number(texts, progress.done.min(progress.total))),
-            ("total", number(texts, progress.total)),
-            ("percent", FluentValue::from(f64::from(percent))),
-        ],
-    );
-    indicator::task(ui, &label, Some(fraction), cancelling);
+    Status::records(texts, line, progress.done, progress.total, T::Reading)
 }

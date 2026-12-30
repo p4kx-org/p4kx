@@ -8,7 +8,7 @@ use egui::{
     scroll_area::ScrollAreaOutput, vec2,
 };
 
-use super::rows::focus_inside;
+use flieder_egui::ViewTheme;
 
 /// Where a scroll region stood in the last frame.
 #[derive(Clone, Copy, Default)]
@@ -28,24 +28,14 @@ pub(crate) struct Jump<'a> {
 }
 
 impl Jump<'_> {
-    /// Returns the vertical offset that shows the row second from the top, with `stride` between
-    /// rows, the first time `jump` is asked for, and `None` afterwards or without a jump.
-    pub(crate) fn offset(jump: Option<Self>, stride: f32) -> Option<f32> {
+    /// Returns the first visible row once for each navigation request.
+    pub(crate) fn target(jump: Option<Self>) -> Option<usize> {
         let jump = jump?;
-        if jump.applied.get() == jump.serial {
+        if jump.applied.replace(jump.serial) == jump.serial {
             return None;
         }
-        jump.applied.set(jump.serial);
-        Some(row_offset(jump.row, stride))
+        usize::try_from(jump.row.saturating_sub(1)).ok()
     }
-}
-
-#[expect(
-    clippy::cast_precision_loss,
-    reason = "a row index fits the precision of a scroll offset"
-)]
-fn row_offset(row: u64, stride: f32) -> f32 {
-    row.saturating_sub(1) as f32 * stride
 }
 
 /// A scroll region between [`begin`] and [`Region::finish`], for content that sets up its own
@@ -64,7 +54,9 @@ impl Region {
 
     /// Ends the region after its content was shown in `inner_rect` with the scroll state `stand`.
     pub(crate) fn finish(self, ui: &Ui, inner_rect: Rect, stand: Stand) {
-        focus_inside(ui.painter(), inner_rect, &self.focus);
+        let mut focus = self.focus;
+        focus.rect = inner_rect;
+        ViewTheme::focus_inside(ui, &focus);
         ui.data_mut(|data| *data.get_temp_mut_or_default::<Stand>(self.stand_id) = stand);
     }
 }
@@ -79,8 +71,8 @@ pub(crate) fn begin(ui: &Ui, (id, label): (Id, impl Fn() -> String), step: f32) 
     let region = ui.available_rect_before_wrap();
     let focus = ui.interact(region, focus_id, Sense::focusable_noninteractive());
     focus.widget_info(|| WidgetInfo::labeled(Role::ScrollView, true, label()));
-    if focus.gained_focus() && !ui.clip_rect().intersects(region) {
-        focus.scroll_to_me(None);
+    if focus.gained_focus() && !ui.clip_rect().contains_rect(focus.rect) {
+        ui.scroll_to_rect(ViewTheme::focus_rect(&focus), None);
     }
     let requested = if focus.has_focus() {
         let filter = EventFilter {
@@ -182,16 +174,19 @@ fn keyboard_offset(ui: &Ui, stand: Stand, step: f32) -> Option<Vec2> {
 
 #[cfg(test)]
 mod tests {
-    use super::row_offset;
+    use super::{Cell, Jump};
 
     #[test]
-    fn a_row_is_scrolled_to_the_second_line_of_the_view() {
-        assert_eq!(row_offset(10, 20.0), 180.0, "row 10 of 20 px");
-    }
-
-    #[test]
-    fn the_first_rows_stay_at_the_top() {
-        assert_eq!(row_offset(1, 20.0), 0.0, "row 1");
-        assert_eq!(row_offset(0, 20.0), 0.0, "row 0");
+    fn navigation_includes_one_context_line_and_only_jumps_once() {
+        let applied = Cell::new(0);
+        for (serial, row, first) in [(1, 10, 9), (2, 1, 0), (3, 0, 0)] {
+            let jump = Some(Jump {
+                serial,
+                row,
+                applied: &applied,
+            });
+            assert_eq!(Jump::target(jump), Some(first));
+            assert_eq!(Jump::target(jump), None);
+        }
     }
 }

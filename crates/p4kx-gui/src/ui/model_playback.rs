@@ -4,22 +4,27 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use egui::{Align, Galley, Id, Layout, Role, ScrollArea, Sense, Ui, UiBuilder, WidgetInfo, vec2};
-use flieder_egui::i18n::FluentValue;
+use egui::emath::Numeric;
+use egui::{Align, Id, Layout, Role, ScrollArea, Sense, Ui, UiBuilder, WidgetInfo, vec2};
+use flieder_egui::{
+    ControlLayout,
+    design::ControlRole,
+    inputs::{Change, Scale},
+    preview::{self, Timeline, Transport},
+};
 
 use super::audio_controls::clock;
 use super::search::eyebrow;
 use super::{aim_controls, model_view};
-use crate::theme::desktop::{AUDIO_CONTROL_GAP, SLIDER_HIT_HEIGHT, row_height};
+use crate::theme::desktop::row_height;
 use crate::theme::ink;
 use crate::theme::model_metrics::{MODEL_ANIMATIONS_WIDTH, MODEL_BONE_STROKE, MODEL_OVERLAY_GAP};
-use crate::theme::tokens::{FS_XS, Weight};
 use crate::viewer::Look;
-use crate::widgets::button::{self, Kind, Size};
-use crate::widgets::slider::{Shape, Steps, slider_if};
-use crate::widgets::text::{line, paint_left, plain};
-use crate::widgets::toggle::{checkbox, checkbox_if, radio};
+use crate::widgets::slider::Steps;
+use crate::widgets::text::{line, paint_left};
+use crate::widgets::toggle::checkbox;
 use crate::{Camera, Control, Language, ModelText, Playback, Scene, Texts};
+use flieder_egui::selection::{Row, RowEvent};
 
 const TENTH: Duration = Duration::from_millis(100);
 const SEEK_STEP: f32 = 1.0;
@@ -87,22 +92,24 @@ fn interactive(
         ui.spacing_mut().item_spacing = vec2(MODEL_OVERLAY_GAP, 0.0);
         let width = (total.x - side).max(1.0);
         ui.allocate_ui_with_layout(vec2(width, total.y), column, |ui| {
-            let layered = playback.can_play() && playback.selected_aim().is_some();
-            let reserve = MODEL_OVERLAY_GAP
-                + if layered {
-                    2.0 * row_height()
-                } else {
-                    row_height()
-                };
-            let below = ui
-                .max_rect()
-                .with_min_y(ui.max_rect().bottom() - row_height());
+            let reserve = controls_height(ui, playback);
+            let below = ui.max_rect().with_min_y(ui.max_rect().bottom() - reserve);
             let target = playback
                 .aim_motion()
                 .and_then(|motion| motion.target(playback.fraction()));
-            ask.camera =
-                model_view::viewport(ui, texts, path, (scene, camera), (look, reserve), target);
-            ask.control = controls(ui, texts, playback, below, layered);
+            ask.camera = model_view::viewport(
+                ui,
+                texts,
+                path,
+                (scene, camera),
+                (look, reserve + MODEL_OVERLAY_GAP),
+                target,
+            );
+            ask.control = ui
+                .scope_builder(UiBuilder::new().max_rect(below).layout(column), |ui| {
+                    bar(ui, texts, playback)
+                })
+                .inner;
         });
         if listed {
             ui.allocate_ui_with_layout(vec2(MODEL_ANIMATIONS_WIDTH, total.y), column, |ui| {
@@ -113,33 +120,18 @@ fn interactive(
     ask
 }
 
-fn controls(
-    ui: &mut Ui,
-    texts: &Texts,
-    playback: &Playback,
-    below: egui::Rect,
-    layered: bool,
-) -> Option<Control> {
-    let control = if layered {
-        let row = below.translate(vec2(0.0, -row_height()));
-        ui.scope_builder(
-            UiBuilder::new()
-                .max_rect(row)
-                .layout(Layout::left_to_right(Align::Center)),
-            |ui| aim_controls::show(ui, texts, playback),
-        )
-        .inner
-    } else {
-        None
-    };
-    ui.scope_builder(
-        UiBuilder::new()
-            .max_rect(below)
-            .layout(Layout::left_to_right(Align::Center)),
-        |ui| bar(ui, texts, playback),
-    )
-    .inner
-    .or(control)
+pub(super) fn controls_height(ui: &Ui, playback: &Playback) -> f32 {
+    let target = ControlLayout::new(ui, ControlRole::Action).minimum;
+    let labels = 2.0 * ui.text_style_height(&egui::TextStyle::Body);
+    let slider = target.x.max(target.y) + labels;
+    let mut height = target.y;
+    if playback.choices() > 0 && (playback.can_play() || playback.selected_aim().is_none()) {
+        height += target.y + slider;
+    }
+    if playback.selected_aim().is_some() {
+        height += slider;
+    }
+    height
 }
 
 #[derive(Clone)]
@@ -175,66 +167,73 @@ fn labels(ui: &Ui, texts: &Texts) -> Labels {
     labels
 }
 
-/// Shows the bar under the view with the controls of `playback`: the skeleton checkbox and, when
-/// the model has animations, play or pause, the time, the position slider and the loop checkbox.
-pub(super) fn bar(ui: &mut Ui, texts: &Texts, playback: &Playback) -> Option<Control> {
+fn bar(ui: &mut Ui, texts: &Texts, playback: &Playback) -> Option<Control> {
     let labels = labels(ui, texts);
-    let aim = playback.selected_aim().filter(|_| !playback.can_play());
-    let timing = (playback.choices() > 0 && aim.is_none()).then(|| time(ui, texts, playback));
-    let mut control = None;
+    let mut control = if playback.selected_aim().is_some() {
+        ui.horizontal_top(|ui| aim_controls::show(ui, texts, playback))
+            .inner
+    } else {
+        None
+    };
     ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = AUDIO_CONTROL_GAP;
-        if let Some((time, width)) = &timing {
-            let toggle = if playback.is_playing() {
-                &labels.pause
-            } else {
-                &labels.play
-            };
-            let enabled = playback.can_play();
-            if button::button(ui, Kind::Outline, Size::Compact, toggle, enabled).clicked() {
-                control = Some(Control::Toggle);
-            }
-            let (rect, response) = ui
-                .allocate_exact_size(vec2(*width, ink::target(SLIDER_HIT_HEIGHT)), Sense::hover());
-            response.widget_info(|| WidgetInfo::labeled(Role::Label, true, time.text()));
-            paint_left(ui, rect, Arc::clone(time), ink::text());
+        let mut shown = playback.shows_skeleton();
+        if checkbox(ui, &mut shown, &labels.skeleton).changed() {
+            control = Some(Control::Skeleton(shown));
         }
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            let mut shown = playback.shows_skeleton();
-            if checkbox(ui, &mut shown, &labels.skeleton).changed() {
-                control = Some(Control::Skeleton(shown));
-            }
-            if aim.is_some() {
-                control = ui
-                    .with_layout(Layout::left_to_right(Align::Center), |ui| {
-                        aim_controls::show(ui, texts, playback)
-                    })
-                    .inner
-                    .or(control);
-            } else if let Some((time, _)) = &timing {
-                let enabled = playback.can_play();
-                let mut looping = playback.is_looping();
-                if checkbox_if(ui, &mut looping, &labels.looping, enabled).changed() {
-                    control = Some(Control::Loop(looping));
-                }
-                control = aim_controls::processing(ui, texts, playback).or(control);
-                let named = (labels.position.as_ref(), time.text());
-                let steps = steps(playback.duration());
-                let width = ui.available_width();
-                let (_, chosen) = slider_if(
-                    ui,
-                    named,
-                    playback.fraction(),
-                    steps,
-                    Shape { width, enabled },
-                );
-                if let Some(fraction) = chosen {
-                    control = Some(Control::Seek(fraction));
-                }
-            }
-        });
+        if playback.can_play() {
+            control = aim_controls::processing(ui, texts, playback).or(control);
+        }
     });
-    control
+    if playback.choices() == 0 || (!playback.can_play() && playback.selected_aim().is_some()) {
+        return control;
+    }
+    ui.add_enabled_ui(playback.can_play(), |ui| {
+        transport(ui, texts, playback, &labels)
+    })
+    .inner
+    .or(control)
+}
+
+fn transport(ui: &mut Ui, texts: &Texts, playback: &Playback, labels: &Labels) -> Option<Control> {
+    let id = ui.make_persistent_id(("model-time", playback.selected()));
+    let playing = playback.is_playing();
+    let toggle = if playing { &labels.pause } else { &labels.play };
+    let duration = playback.duration();
+    let value = playback.fraction();
+    let jump = steps(duration).jump(ui, id.with("time"), value);
+    let scale = Scale::try_new(0.0..=1.0, 0.001).ok()?;
+    let format = |fraction: f64| {
+        texts.format(
+            ModelText::Time,
+            &[
+                (
+                    "position",
+                    clock(tenths(duration * f32::from_f64(fraction)), true).into(),
+                ),
+                ("duration", clock(tenths(duration), true).into()),
+            ],
+        )
+    };
+    let timeline = Timeline {
+        name: &labels.position,
+        scale,
+        position: f64::from(value),
+        format: &format,
+        seekable: duration > 0.0,
+    };
+    match preview::Playback::new(id, toggle, &labels.looping).show(
+        ui,
+        playing,
+        playback.is_looping(),
+        Some(timeline),
+    ) {
+        Some(Transport::Play(_)) => Some(Control::Toggle),
+        Some(Transport::Repeat(enabled)) => Some(Control::Loop(enabled)),
+        Some(Transport::Seek(Change::Commit { value, .. })) => {
+            Some(Control::Seek(f32::from_f64(value)))
+        }
+        _ => jump.map(Control::Seek),
+    }
 }
 
 fn steps(duration: f32) -> Steps {
@@ -254,61 +253,6 @@ fn steps(duration: f32) -> Steps {
 fn tenths(seconds: f32) -> Duration {
     let tenths = (seconds.max(0.0) * 10.0).floor();
     TENTH.mul_f32(tenths)
-}
-
-#[derive(Debug, Clone, Copy, PartialEq)]
-struct TimeKey {
-    language: Language,
-    scale: u32,
-    selected: Option<usize>,
-    tenths: u64,
-}
-
-fn time(ui: &Ui, texts: &Texts, playback: &Playback) -> (Arc<Galley>, f32) {
-    let id = Id::unique("p4kx-model-playback-time");
-    let position = tenths(playback.time());
-    let key = TimeKey {
-        language: texts.language(),
-        scale: ui.ctx().pixels_per_point().to_bits(),
-        selected: playback.selected(),
-        tenths: u64::try_from(position.as_millis() / TENTH.as_millis()).unwrap_or(0),
-    };
-    let cached = ui.data(|data| data.get_temp::<(TimeKey, Arc<Galley>, f32)>(id));
-    if let Some((cached, galley, width)) = &cached
-        && *cached == key
-    {
-        return (Arc::clone(galley), *width);
-    }
-    let lay = |position: &str, duration: &str| {
-        let args = [
-            ("position", FluentValue::from(position.to_owned())),
-            ("duration", FluentValue::from(duration.to_owned())),
-        ];
-        let text = texts.format(ModelText::Time, &args);
-        line(ui, plain(text, FS_XS, Weight::Regular), f32::INFINITY)
-    };
-    let duration = clock(tenths(playback.duration()), true);
-    let galley = lay(&clock(position, true), &duration);
-    let width = match cached {
-        Some((before, _, width))
-            if before.selected == key.selected
-                && before.language == key.language
-                && before.scale == key.scale =>
-        {
-            width
-        }
-        _ => ('0'..='9')
-            .map(|digit| {
-                let widest: String = duration
-                    .chars()
-                    .map(|c| if c.is_ascii_digit() { digit } else { c })
-                    .collect();
-                lay(&widest, &widest).size().x
-            })
-            .fold(galley.size().x, f32::max),
-    };
-    ui.data_mut(|data| data.insert_temp(id, (key, Arc::clone(&galley), width)));
-    (galley, width)
 }
 
 fn list(ui: &mut Ui, texts: &Texts, playback: &Playback) -> Option<Control> {
@@ -343,7 +287,10 @@ fn list(ui: &mut Ui, texts: &Texts, playback: &Playback) -> Option<Control> {
                             Control::ClearAim
                         });
                     }
-                } else if radio(ui, playback.selected() == animation, text, true).clicked() {
+                } else if Row::new(ui.make_persistent_id(("animation", row)), text)
+                    .show(ui, playback.selected() == animation)
+                    == Some(RowEvent::Select)
+                {
                     control = Some(Control::Select(animation));
                 }
             }

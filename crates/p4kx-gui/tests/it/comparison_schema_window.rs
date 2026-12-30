@@ -72,7 +72,9 @@ fn schema_shown(
         |model| format!("{:?}", model.comparison().status()),
     )?;
     harness.run_quiet();
-    harness.get_by_role_and_label(Role::Tab, "Schema").click();
+    harness
+        .get_by_role_and_label(Role::Tab, "Schema (3)")
+        .click();
     harness.run_quiet();
     Ok(harness)
 }
@@ -97,7 +99,7 @@ fn save(name: &str, width: u32, height: u32, image: &[u8]) -> TestResult {
 fn the_schema_tab_lists_the_structs_properties_and_enums_that_differ() -> TestResult {
     let (_dir, old, new) = pair()?;
 
-    let harness = schema_shown((&old, &new), Language::BritishEnglish, None)?;
+    let mut harness = schema_shown((&old, &new), Language::BritishEnglish, None)?;
 
     assert_eq!(
         harness
@@ -112,6 +114,14 @@ fn the_schema_tab_lists_the_structs_properties_and_enums_that_differ() -> TestRe
         "Removed: Struct Legacy",
         "Removed: Property flag",
         "Changed: Struct Probe",
+    ] {
+        assert!(harness.query_by_label(row).is_some(), "the row {row}");
+    }
+    harness.get_by_role(Role::Grid).focus();
+    harness.run_quiet();
+    harness.key_press(egui::Key::End);
+    harness.run_quiet();
+    for row in [
         "Changed: Property level",
         "Added: Property tag",
         "Added: Enum Rating",

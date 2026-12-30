@@ -1,28 +1,26 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use std::sync::Arc;
 use std::time::Duration;
 
 use egui::text::{LayoutJob, TextFormat};
-use egui::{Id, InnerResponse, Response, ScrollArea, Sense, Ui, vec2};
-use flieder_egui::i18n::FluentValue;
+use egui::{Id, InnerResponse, Response, Sense, Ui, vec2};
 use p4kx_extraction::Progress;
 
 use super::extraction::number;
-use crate::theme::desktop::{MODAL_WIDE_WIDTH, MODAL_WIDTH, SECTION_LIST_HEIGHT, row_height};
+use super::report::{self, Line};
+use super::task::Status;
+use crate::theme::desktop::{MODAL_WIDE_WIDTH, MODAL_WIDTH, row_height};
 use crate::theme::ink;
-use crate::theme::tokens::{FS_XS, SPACE_2, SPACE_3, Weight, font};
+use crate::theme::tokens::{FS_XS, SPACE_3, Weight, font};
 use crate::widgets::button::Kind;
 use crate::widgets::frames::{self, Tone};
-use crate::widgets::indicator;
 use crate::widgets::placement;
-use crate::widgets::rows::{paint_divider, section_header};
-use crate::widgets::scroll_region;
+use crate::widgets::rows::paint_divider;
 use crate::widgets::text::paint_left;
 use crate::{
-    ChangeExtractionText, ExtractionStatus, ExtractionSummary, ExtractionText as T, Language,
-    Model, ScrollText, Text, Texts,
+    ChangeExtractionText, ExtractionStatus, ExtractionSummary, ExtractionText as T, Model, Text,
+    Texts,
 };
 
 const REFRESH: Duration = Duration::from_millis(100);
@@ -51,7 +49,7 @@ pub(super) fn show(ui: &Ui, model: &mut Model) {
                 .default_width(MODAL_WIDTH)
                 .show(ui.ctx(), |ui| {
                     frames::head(ui, (&title, Tone::Normal), false, None);
-                    cancel = running(ui, texts, progress, cancelling);
+                    cancel = running(texts, progress).window(ui, texts, &title, cancelling);
                 });
             decorate(ui, shown, Tone::Normal);
             ui.ctx().request_repaint_after(REFRESH);
@@ -66,7 +64,7 @@ pub(super) fn show(ui: &Ui, model: &mut Model) {
             };
             let side = extraction.is_comparison_side();
             outcome_window(ui, texts, (title, Tone::Normal), &mut open, |ui| {
-                finished(ui, texts, summary, side);
+                ui.push_id(extraction.id(), |ui| finished(ui, texts, summary, side));
             });
         }
         ExtractionStatus::Failed(reason) => {
@@ -130,37 +128,30 @@ pub(super) fn close_foot(ui: &mut Ui, texts: &Texts) -> bool {
     frames::foot_action(ui, &texts.get(T::Close), Kind::Cta)
 }
 
-fn running(ui: &mut Ui, texts: &Texts, progress: Progress, cancelling: bool) -> bool {
-    let fraction = if progress.bytes_total == 0 {
-        0.0
-    } else {
-        ratio(progress.bytes_done, progress.bytes_total)
-    };
-    let percent = (fraction * 100.0).floor();
-    let label = texts.format(
+fn running(texts: &Texts, progress: Progress) -> Status {
+    Status::entries(
+        texts,
         T::Progress,
-        &[
-            ("done", number(texts, progress.entries_done)),
-            ("total", number(texts, progress.entries_total)),
-            ("percent", FluentValue::from(f64::from(percent))),
-        ],
-    );
-    indicator::task(ui, &label, Some(fraction), cancelling);
-    frames::foot_rule(ui);
-    if cancelling {
-        indicator::waiting(ui, true, &texts.get(T::Cancelling));
-        false
-    } else {
-        frames::foot_action(ui, &texts.get(T::Cancel), Kind::Ghost)
-    }
+        (progress.entries_done, progress.entries_total),
+        flieder_egui::progress::Count::new(progress.bytes_done, progress.bytes_total),
+        T::RunningTitle,
+    )
 }
 
-#[expect(
-    clippy::cast_precision_loss,
-    reason = "a progress bar needs no more than f32 precision"
-)]
-pub(super) fn ratio(done: u64, total: u64) -> f32 {
-    (done as f32 / total as f32).clamp(0.0, 1.0)
+fn result_state(summary: &ExtractionSummary) -> flieder_egui::feedback::ResultState {
+    use flieder_egui::feedback::ResultState;
+    if summary.archive_changed() || (!summary.failures().is_empty() && summary.extracted() == 0) {
+        ResultState::Failed
+    } else if !summary.cancelled().is_empty() {
+        ResultState::Cancelled
+    } else if !summary.failures().is_empty()
+        || !summary.unconverted().is_empty()
+        || !summary.skipped().is_empty()
+    {
+        ResultState::Partial
+    } else {
+        ResultState::Complete
+    }
 }
 
 fn finished(ui: &mut Ui, texts: &Texts, summary: &ExtractionSummary, comparison_side: bool) {
@@ -182,7 +173,20 @@ fn finished(ui: &mut Ui, texts: &Texts, summary: &ExtractionSummary, comparison_
         counts.push(("converted", number(texts, converted)));
         T::SummaryCountsConverted
     });
-    ui.label(texts.format(text, &counts));
+    let title = texts.format(text, &counts);
+    let id = ui.make_persistent_id("extraction-summary");
+    let _ = flieder_egui::feedback::Summary::new(id, result_state(summary), &title).show(
+        ui,
+        &[],
+        None,
+        |ui| {
+            details(ui, texts, summary);
+        },
+    );
+}
+
+fn details(ui: &mut Ui, texts: &Texts, summary: &ExtractionSummary) {
+    use flieder_egui::feedback::{Property, PropertyEvent};
     if summary.excluded_parts() > 0 {
         let parts = summary.excluded_parts();
         let args = [
@@ -194,7 +198,19 @@ fn finished(ui: &mut Ui, texts: &Texts, summary: &ExtractionSummary, comparison_
     }
     super::extraction_record_lists::counts(ui, texts, summary);
     let target = summary.target().display().to_string();
-    ui.label(texts.format(T::SummaryTarget, &[("path", target.into())]));
+    let copy = texts.get(Text::PreviewCopy);
+    let heading = texts.get(T::TargetHeading);
+    let property = Property::new(
+        ui.make_persistent_id("summary-target"),
+        &heading,
+        Some(&target),
+        "",
+    )
+    .copy(&copy, &target)
+    .show(ui);
+    if let Some(PropertyEvent::Copy(value)) = property {
+        super::status::copy(ui, value.to_owned());
+    }
     lists(ui, texts, summary);
 }
 
@@ -203,152 +219,23 @@ pub(super) fn lists(ui: &mut Ui, texts: &Texts, summary: &ExtractionSummary) {
         (T::SummaryFailed, summary.failures()),
         (T::SummaryUnconverted, summary.unconverted()),
     ] {
-        let lines = record_lines(ui, texts, (summary, heading), failed, |failure| {
+        report::list(ui, texts, heading, failed, true, |failure| {
             let args = [
-                ("path", failure.path.clone().into()),
-                ("reason", failure.reason.clone().into()),
+                ("path", failure.path.as_str().into()),
+                ("reason", failure.reason.as_str().into()),
             ];
-            (
-                texts.format(T::SummaryFailure, &args),
-                Some(failure.reason.len()),
-            )
+            Line::failure(texts.format(T::SummaryFailure, &args), &failure.reason)
         });
-        list(ui, texts, (heading, &lines.lines, lines.reasons()), true);
     }
     super::extraction_record_lists::show(ui, texts, summary);
-    list(
-        ui,
-        texts,
-        (
-            T::SummaryTextureReceipts,
-            summary.merged_texture_receipts(),
-            None,
-        ),
-        false,
-    );
-    list(
-        ui,
-        texts,
-        (
-            T::SummaryFileOriginReceipts,
-            summary.file_origin_receipts(),
-            None,
-        ),
-        false,
-    );
-    list(
-        ui,
-        texts,
-        (T::SummarySkipped, summary.skipped(), None),
-        false,
-    );
-    list(
-        ui,
-        texts,
-        (T::SummaryCancelled, summary.cancelled(), None),
-        false,
-    );
-}
-
-/// The formatted lines of a list of a summary and, for failures, where the reason starts in each.
-#[derive(Clone)]
-pub(super) struct RecordLines {
-    key: (usize, usize, Language),
-    pub(super) lines: Arc<[String]>,
-    reasons: Option<Arc<[usize]>>,
-}
-
-impl RecordLines {
-    /// Returns where the reason starts in each line, or `None` for lines without one.
-    pub(super) fn reasons(&self) -> Option<&[usize]> {
-        self.reasons.as_deref()
+    for (heading, lines) in [
+        (T::SummaryTextureReceipts, summary.merged_texture_receipts()),
+        (T::SummaryFileOriginReceipts, summary.file_origin_receipts()),
+        (T::SummarySkipped, summary.skipped()),
+        (T::SummaryCancelled, summary.cancelled()),
+    ] {
+        report::plain(ui, texts, heading, lines, false);
     }
-}
-
-/// Returns the lines of `items`, the list under `heading` of `summary`, formatted once per
-/// summary and language; `format` returns a line and, for a failure, the length of the reason it
-/// ends with.
-pub(super) fn record_lines<F>(
-    ui: &Ui,
-    texts: &Texts,
-    (summary, heading): (&ExtractionSummary, impl Into<Text>),
-    items: &[F],
-    format: impl Fn(&F) -> (String, Option<usize>),
-) -> RecordLines {
-    let key = (
-        std::ptr::from_ref(summary).addr(),
-        items.len(),
-        texts.language(),
-    );
-    let id = Id::unique("p4kx-record-lines").with(heading.into().id());
-    if let Some(cached) = ui.data(|data| data.get_temp::<RecordLines>(id))
-        && cached.key == key
-    {
-        return cached;
-    }
-    let (lines, ends): (Vec<String>, Vec<Option<usize>>) = items.iter().map(format).unzip();
-    let reasons = ends.iter().any(Option::is_some).then(|| {
-        lines
-            .iter()
-            .zip(&ends)
-            .map(|(line, reason)| line.len().saturating_sub(reason.unwrap_or(0)))
-            .collect()
-    });
-    let found = RecordLines {
-        key,
-        lines: lines.into(),
-        reasons,
-    };
-    ui.data_mut(|data| data.insert_temp(id, found.clone()));
-    found
-}
-
-pub(super) fn list(
-    ui: &mut Ui,
-    texts: &Texts,
-    (heading, lines, reasons): (impl Into<Text> + Copy, &[String], Option<&[usize]>),
-    open: bool,
-) {
-    if lines.is_empty() {
-        return;
-    }
-    let heading: Text = heading.into();
-    ui.add_space(SPACE_2);
-    let title = texts.format(heading, &[("number", number(texts, lines.len()))]);
-    let id = ui.scope_id().with(heading.id());
-    if !section_header(ui, id, &title, open) {
-        return;
-    }
-    let area = ScrollArea::vertical()
-        .id_salt(heading.id())
-        .max_height(SECTION_LIST_HEIGHT);
-    let step = row_height() + ui.spacing().item_spacing.y;
-    #[expect(
-        clippy::cast_precision_loss,
-        reason = "a list of rows is far below f32 precision"
-    )]
-    let height = (step * lines.len() as f32).min(SECTION_LIST_HEIGHT);
-    ui.allocate_ui(vec2(ui.available_width(), height), |ui| {
-        scroll_region::show(
-            ui,
-            (id.with("rows"), || {
-                texts.format(ScrollText::List, &[("heading", title.clone().into())])
-            }),
-            step,
-            area,
-            |area, ui| {
-                area.show_rows(ui, row_height(), lines.len(), |ui, rows| {
-                    for index in rows {
-                        let Some(text) = lines.get(index) else {
-                            continue;
-                        };
-                        let reason = reasons.and_then(|starts| starts.get(index)).copied();
-                        list_row(ui, text, reason);
-                    }
-                })
-            },
-        );
-    });
 }
 
 pub(super) fn list_row(ui: &mut Ui, text: &str, reason: Option<usize>) {

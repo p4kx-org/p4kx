@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use egui::scroll_area::{DragScroll, ScrollSource};
+use egui::scroll_area::{DragScroll, ScrollBarVisibility, ScrollSource};
 use egui::{ScrollArea, Sense, Ui, UiBuilder, Vec2, vec2};
 
 use super::regions;
@@ -13,12 +13,13 @@ use crate::theme::window_metrics::{WORK_MIN_HEIGHT, WORK_MIN_WIDTH};
 /// its room is clipped, as it is without the scrolling.
 pub(super) fn show<R>(ui: &mut Ui, tab_minimum: f32, body: impl FnOnce(&mut Ui) -> R) -> R {
     let min_height = WORK_MIN_HEIGHT + super::browse_panels::extra_height(ui.ctx());
-    let size = room(
+    let (size, scroll) = room(
         ui.available_size(),
-        ui.spacing().scroll.allocated_width(),
+        flieder_egui::responsive::scroll_space(ui),
         min_height.max(tab_minimum),
     );
-    let shown = ScrollArea::both()
+    let shown = ScrollArea::new(scroll)
+        .scroll_bar_visibility(ScrollBarVisibility::AlwaysVisible)
         .id_salt("work-surface")
         .auto_shrink(false)
         .scroll_source(ScrollSource {
@@ -43,16 +44,17 @@ pub(super) fn show<R>(ui: &mut Ui, tab_minimum: f32, body: impl FnOnce(&mut Ui) 
     shown.inner
 }
 
-/// Returns the size `body` is laid out in when `available` is what is left below the tab bar and
-/// a scroll bar takes `bar` of the other direction where one is needed.
-/// The room keeps `min_height` in height.
-fn room(available: Vec2, bar: f32, min_height: f32) -> Vec2 {
-    let mut vertical = available.y < min_height;
-    let horizontal = available.x - if vertical { bar } else { 0.0 } < WORK_MIN_WIDTH;
-    vertical |= available.y - if horizontal { bar } else { 0.0 } < min_height;
-    vec2(
-        (available.x - if vertical { bar } else { 0.0 }).max(WORK_MIN_WIDTH),
-        (available.y - if horizontal { bar } else { 0.0 }).max(min_height),
+/// Reserves each scrollbar only when the minimum workspace requires it.
+fn room(available: Vec2, reserved: Vec2, min_height: f32) -> (Vec2, [bool; 2]) {
+    let horizontal =
+        available.x < WORK_MIN_WIDTH || (available.y < min_height && reserved.x < WORK_MIN_WIDTH);
+    let vertical = available.y < min_height || (horizontal && reserved.y < min_height);
+    (
+        vec2(
+            (if vertical { reserved.x } else { available.x }).max(WORK_MIN_WIDTH),
+            (if horizontal { reserved.y } else { available.y }).max(min_height),
+        ),
+        [horizontal, vertical],
     )
 }
 
@@ -66,11 +68,25 @@ mod tests {
     const BAR: f32 = 10.0;
 
     #[test]
+    fn a_roomy_surface_stops_scrolling_on_both_axes() {
+        let available = vec2(WORK_MIN_WIDTH, WORK_MIN_HEIGHT);
+        let reserved = available - vec2(BAR, BAR);
+        assert_eq!(
+            room(available, reserved, WORK_MIN_HEIGHT),
+            (available, [false, false])
+        );
+        assert_eq!(
+            room(available, reserved, WORK_MIN_HEIGHT + BAR).1,
+            [true, true]
+        );
+    }
+
+    #[test]
     fn a_roomy_window_gives_the_tab_all_its_room() {
         let available = vec2(WORK_MIN_WIDTH + 200.0, WORK_MIN_HEIGHT + 100.0);
 
         assert_eq!(
-            room(available, BAR, WORK_MIN_HEIGHT),
+            room(available, available - vec2(BAR, BAR), WORK_MIN_HEIGHT).0,
             available,
             "all of it"
         );
@@ -81,7 +97,12 @@ mod tests {
         let available = vec2(WORK_MIN_WIDTH + 200.0, WORK_MIN_HEIGHT + 10.0);
 
         assert_eq!(
-            room(available, BAR, WORK_MIN_HEIGHT + WRAPPED_ACTIONS_HEIGHT),
+            room(
+                available,
+                available - vec2(BAR, BAR),
+                WORK_MIN_HEIGHT + WRAPPED_ACTIONS_HEIGHT
+            )
+            .0,
             vec2(
                 WORK_MIN_WIDTH + 200.0 - BAR,
                 WORK_MIN_HEIGHT + WRAPPED_ACTIONS_HEIGHT
@@ -95,7 +116,7 @@ mod tests {
         let wide = vec2(WORK_MIN_WIDTH + 200.0, WORK_MIN_HEIGHT - 100.0);
 
         assert_eq!(
-            room(wide, BAR, WORK_MIN_HEIGHT),
+            room(wide, wide - vec2(BAR, BAR), WORK_MIN_HEIGHT).0,
             vec2(WORK_MIN_WIDTH + 200.0 - BAR, WORK_MIN_HEIGHT),
             "the minimum height, narrower by the bar"
         );
@@ -106,7 +127,7 @@ mod tests {
         let small = vec2(WORK_MIN_WIDTH - 100.0, WORK_MIN_HEIGHT - 100.0);
 
         assert_eq!(
-            room(small, BAR, WORK_MIN_HEIGHT),
+            room(small, small - vec2(BAR, BAR), WORK_MIN_HEIGHT).0,
             vec2(WORK_MIN_WIDTH, WORK_MIN_HEIGHT),
             "both minimums"
         );
@@ -117,7 +138,7 @@ mod tests {
         let edge = vec2(WORK_MIN_WIDTH + BAR / 2.0, WORK_MIN_HEIGHT - 1.0);
 
         assert_eq!(
-            room(edge, BAR, WORK_MIN_HEIGHT),
+            room(edge, edge - vec2(BAR, BAR), WORK_MIN_HEIGHT).0,
             vec2(WORK_MIN_WIDTH, WORK_MIN_HEIGHT),
             "the bar of the vertical scrolling makes it scroll sideways too"
         );

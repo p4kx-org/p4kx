@@ -3,11 +3,11 @@
 
 use egui::{Align, Key, Layout, Ui, vec2};
 
-use super::search::{eyebrow, field, field_response};
+use super::search::{self, Search};
 use crate::theme::desktop::TOOLBAR_PADDING;
 use crate::widgets::button::{self, Kind, Size};
-use crate::widgets::choice;
 use crate::{ListStatus, Model, SoundsStatus, SoundsText};
+use flieder_egui::inputs::{Choice, Choices};
 
 enum Action {
     Show,
@@ -26,9 +26,9 @@ enum Pick {
 pub(super) fn show(ui: &mut Ui, model: &mut Model) {
     ui.spacing_mut().item_spacing = vec2(TOOLBAR_PADDING, TOOLBAR_PADDING);
     let texts = model.texts();
-    let entity_label = eyebrow(&texts.get(SoundsText::EntityLabel));
+    let entity_label = texts.get(SoundsText::EntityLabel);
     let entity_hint = texts.get(SoundsText::EntityHint);
-    let search_label = eyebrow(&texts.get(SoundsText::SearchLabel));
+    let search_label = texts.get(SoundsText::SearchLabel);
     let search_hint = texts.get(SoundsText::SearchHint);
     let show_label = texts.get(SoundsText::Show);
     let record_label = texts.get(SoundsText::UseRecord);
@@ -44,9 +44,9 @@ pub(super) fn show(ui: &mut Ui, model: &mut Model) {
     let mut action = None;
     let mut entity_changed = false;
     ui.horizontal(|ui| {
-        let label = ui.label(entity_label);
         ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-            let response = field_response(ui, &mut entity, &entity_hint, label.id);
+            let response = Search::new("sound-entity", texts, &entity_label, &entity_hint, "")
+                .show(ui, &mut entity, None);
             entity_changed |= response.changed();
             if response.lost_focus() && ui.input(|input| input.key_pressed(Key::Enter)) {
                 action = Some(Action::Show);
@@ -70,9 +70,15 @@ pub(super) fn show(ui: &mut Ui, model: &mut Model) {
     }
     let mut query_changed = false;
     ui.horizontal(|ui| {
-        let label = ui.label(search_label);
+        let results = match tab.list_status() {
+            ListStatus::Ready(list) => search::shown(texts, list.rows.len()),
+            _ => String::new(),
+        };
         ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-            query_changed = field(ui, &mut query, &search_hint, label.id);
+            query_changed =
+                Search::new("sound-filter", texts, &search_label, &search_hint, &results)
+                    .show(ui, &mut query, None)
+                    .changed();
         });
     });
     if entity_changed || matches!(action, Some(Action::Show)) {
@@ -102,8 +108,6 @@ pub(super) fn show(ui: &mut Ui, model: &mut Model) {
     }
 }
 
-/// Shows the label and one button per language folder of the Archive, the language the sounds are
-/// resolved in marked; returns what the user chose.
 fn languages(ui: &mut Ui, model: &Model) -> Option<Pick> {
     let SoundsStatus::Ready(info) = model.sounds().status() else {
         return None;
@@ -115,22 +119,17 @@ fn languages(ui: &mut Ui, model: &Model) -> Option<Pick> {
         .sounds()
         .language()
         .or(info.default_language.as_deref());
-    let label = eyebrow(&model.texts().get(SoundsText::LanguageLabel));
-    ui.horizontal_wrapped(|ui| {
-        ui.label(label);
-        let mut chosen = None;
-        for name in &info.languages {
-            let active = current == Some(name.as_str());
-            if choice::choice(ui, Size::Compact, name, active).clicked() {
-                let is_default = info.default_language.as_deref() == Some(name.as_str());
-                chosen = Some(if is_default {
-                    Pick::Default
-                } else {
-                    Pick::Named(name.clone())
-                });
-            }
-        }
-        chosen
+    let label = model.texts().get(SoundsText::LanguageLabel);
+    let options: Vec<_> = info
+        .languages
+        .iter()
+        .map(|name| Choice::new(name.as_str(), name))
+        .collect();
+    let selected = Choices::new(ui.make_persistent_id("sound-language"), &label, &options)
+        .radio_wrapped(ui, current.unwrap_or_default())?;
+    Some(if info.default_language.as_deref() == Some(selected) {
+        Pick::Default
+    } else {
+        Pick::Named(selected.to_owned())
     })
-    .inner
 }

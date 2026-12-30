@@ -270,7 +270,9 @@ fn the_header_shows_the_mark_before_the_wordmark() -> TestResult {
         );
     harness.run_steps(3);
 
-    let wordmark = harness.get_by_label("P4KX").rect();
+    let wordmark = harness
+        .get_by_role_and_label(egui::accesskit::Role::Label, "P4KX")
+        .rect();
     let image = harness.render()?;
     let white = [
         palette::WHITE.r(),

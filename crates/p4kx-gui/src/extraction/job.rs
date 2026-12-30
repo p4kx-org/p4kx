@@ -4,6 +4,7 @@
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
@@ -92,6 +93,7 @@ pub enum ExtractionStatus<'a> {
 /// An Extraction running on a background thread, or its outcome.
 #[derive(Debug)]
 pub struct Extraction {
+    id: u64,
     archive: PathBuf,
     comparison_side: bool,
     folder_conversion: bool,
@@ -102,6 +104,11 @@ pub struct Extraction {
 }
 
 impl Extraction {
+    /// Identifies this run across outcome frames.
+    pub(crate) const fn id(&self) -> u64 {
+        self.id
+    }
+
     /// Returns whether this is the conversion of a folder of files, whose
     /// [`archive`](Self::archive) and [`folder`](Self::folder) are the input folder.
     #[must_use]
@@ -226,6 +233,7 @@ pub(super) fn launch(
     wake: impl Fn() + Send + 'static,
     work: impl FnOnce(&CancelToken, &Mutex<Progress>) -> RunResult + Send + 'static,
 ) -> Extraction {
+    static NEXT_ID: AtomicU64 = AtomicU64::new(0);
     let cancel = CancelToken::new();
     let progress = Arc::new(Mutex::new(Progress {
         entries_total: origin.entries_total,
@@ -247,6 +255,7 @@ pub(super) fn launch(
         Err(error) => State::Failed(Some(describe(&error))),
     };
     Extraction {
+        id: NEXT_ID.fetch_add(1, Ordering::Relaxed),
         archive: origin.archive,
         comparison_side: origin.comparison_side,
         folder_conversion: origin.folder_conversion,

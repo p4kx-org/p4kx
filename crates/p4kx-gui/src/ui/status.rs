@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
+use std::time::Duration;
+
 use egui::{Align, Color32, Label, Layout, Ui};
 use flieder_egui::i18n::FluentValue;
+use flieder_egui::{design::Message, feedback::Strip};
 
 use p4kx_extraction::Build;
 
@@ -12,6 +15,22 @@ use crate::theme::tokens::{FS_XS, Weight};
 use crate::widgets::indicator;
 use crate::widgets::text::{link, plain};
 use crate::{Browser, ContainerText, Model, Place, Text, Texts, format};
+
+const CONFIRMATION: Duration = Duration::from_secs(4);
+
+pub(super) fn copy(ui: &Ui, value: String) {
+    ui.ctx().copy_text(value);
+    ui.data_mut(|data| data.insert_temp(egui::Id::unique("p4kx-copied"), true));
+}
+
+pub(super) fn confirmations(ui: &Ui, model: &mut Model) {
+    if ui.data_mut(|data| data.remove_temp::<bool>(egui::Id::unique("p4kx-copied"))) == Some(true) {
+        model.confirmations.push(model.texts().get(Text::Copied));
+    }
+    let close = model.texts().shared(Message::Close);
+    let id = ui.make_persistent_id("copy-confirmation");
+    let _ = model.confirmations.show_toast(ui, id, close, CONFIRMATION);
+}
 
 /// Shows the status bar, the desktop density of `.footer`.
 pub(super) fn show(ui: &mut Ui, model: &Model) {
@@ -73,11 +92,9 @@ fn browser_items(ui: &mut Ui, texts: &Texts, browser: &Browser) {
     let count = |value: usize| u64::try_from(value).unwrap_or(u64::MAX);
     let number =
         |value: usize| -> FluentValue<'static> { format::number(count(value), language).into() };
-    ui.scope(|ui| {
-        ui.set_max_width(STATUS_PATH_MAX_WIDTH);
-        item(ui, opened.path().display().to_string(), ink::text());
-    });
+    let path = opened.path().display().to_string();
     if opened.is_dataforge_file() {
+        Strip::new(&path, "", "").show(ui);
         return;
     }
     let parts = [
@@ -90,16 +107,57 @@ fn browser_items(ui: &mut Ui, texts: &Texts, browser: &Browser) {
             ],
         ),
         texts.format(Text::StatusShown, &[("number", number(browser.view_len()))]),
-        selected_label(texts, browser, number),
     ];
-    for part in parts {
-        ui.separator();
-        item(ui, part, ink::muted());
-    }
+    let selection = selected_label(texts, browser, number);
+    archive_strip(ui, path, &selection, parts);
     if browser.is_searching() {
-        ui.separator();
         indicator::spinner(ui, SPINNER_INLINE);
         item(ui, texts.get(Text::StatusSearching), ink::accent());
+    }
+}
+
+fn archive_strip(ui: &mut Ui, path: String, selection: &str, parts: [String; 3]) {
+    let gap = ui.spacing().item_spacing.x;
+    let widths = parts.iter().map(|text| {
+        crate::widgets::text::line(ui, plain(text, FS_XS, Weight::Regular), f32::INFINITY)
+            .size()
+            .x
+            + gap
+    });
+    let info = widths.sum::<f32>();
+    let selected = ui
+        .painter()
+        .layout_no_wrap(
+            selection.to_owned(),
+            egui::TextStyle::Body.resolve(ui.style()),
+            ink::strong(),
+        )
+        .size()
+        .x;
+    let needed = selected + gap + ui.spacing().interact_size.x;
+    let available = ui.available_width();
+    let wide = available >= info + needed;
+    let context = if wide {
+        path
+    } else {
+        format!("{path} · {}", parts.join(" · "))
+    };
+    let width = if wide {
+        (available - info).min(STATUS_PATH_MAX_WIDTH + selected + gap)
+    } else {
+        available
+    };
+    ui.allocate_ui_with_layout(
+        egui::vec2(width, ui.available_height()),
+        Layout::top_down(Align::Min),
+        |ui| {
+            Strip::new(&context, selection, "").show(ui);
+        },
+    );
+    if wide {
+        for part in parts {
+            item(ui, part, ink::muted());
+        }
     }
 }
 

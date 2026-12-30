@@ -65,11 +65,11 @@ fn typing_into_the_search_field_filters_the_whole_archive() -> TestResult {
     let (_folder, mut harness) = opened(Language::BritishEnglish)?;
 
     harness
-        .get_by_role(egui::accesskit::Role::TextInput)
+        .get_by_role(egui::accesskit::Role::SearchInput)
         .click();
     harness.run_quiet();
     harness
-        .get_by_role(egui::accesskit::Role::TextInput)
+        .get_by_role(egui::accesskit::Role::SearchInput)
         .type_text("HULL");
     searched(&mut harness)?;
 

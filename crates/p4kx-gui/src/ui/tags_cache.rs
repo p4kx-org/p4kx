@@ -7,7 +7,6 @@ use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
 
 use egui::{Galley, Id, Ui};
 
-use super::search::eyebrow;
 use crate::theme::desktop::{TABLE_HEAD_SIZE, TABLE_HEAD_TRACKING};
 use crate::theme::ink;
 use crate::theme::tokens::Weight;
@@ -24,7 +23,7 @@ pub(super) struct Laid {
 /// The toolbar labels and column headings of the Tags tab.
 #[derive(Clone)]
 pub(super) struct Labels {
-    pub(super) eyebrow: Laid,
+    pub(super) label: Arc<str>,
     pub(super) hint: Arc<str>,
     pub(super) copy_path: Arc<str>,
     pub(super) copy_guid: Arc<str>,
@@ -150,14 +149,14 @@ fn labels(ui: &Ui, texts: &Texts) -> Labels {
         text: Arc::from(text),
     };
     let label = texts.get(TagsText::Label);
-    let title = lay(label.clone(), eyebrow(&label));
     let heads = HEADS.map(|head| {
         let name = texts.get(head);
-        let rich = caps(&name, TABLE_HEAD_SIZE, Weight::Bold, TABLE_HEAD_TRACKING);
+        let rich =
+            caps(&name, TABLE_HEAD_SIZE, Weight::Bold, TABLE_HEAD_TRACKING).color(ink::muted());
         (head, lay(name, rich))
     });
     Labels {
-        eyebrow: title,
+        label: label.into(),
         hint: Arc::from(texts.get(TagsText::Hint)),
         copy_path: Arc::from(texts.get(TagsText::CopyPath)),
         copy_guid: Arc::from(texts.get(TagsText::CopyGuid)),
@@ -166,12 +165,12 @@ fn labels(ui: &Ui, texts: &Texts) -> Labels {
 }
 
 #[test]
-fn the_filter_label_tracks_the_current_contrast() {
+fn the_table_heading_tracks_the_current_contrast() {
     let texts = Texts::new(crate::Language::BritishEnglish);
     crate::theme::profile_tests::switch_contrast(|ui| {
         let cache = Cache::get(ui, &texts);
         let labels = Cache::lock(&cache).labels();
-        let galley = &labels.eyebrow.galley;
+        let galley = &labels.heads[0].1.galley;
         assert_eq!(
             galley.job.sections.first().map(|s| s.format.color),
             Some(ink::muted())

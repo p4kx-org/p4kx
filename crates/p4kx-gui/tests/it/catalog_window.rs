@@ -47,7 +47,7 @@ pub(crate) fn harness(model: Model) -> Harness<'static, Window> {
 }
 
 pub(crate) fn pick(harness: &mut Harness<'_, Window>, menu: &str, entry: &str) {
-    harness.get_by_role_and_label(Role::Button, menu).click();
+    harness.get_by_role_and_label(Role::MenuItem, menu).click();
     harness.run_quiet();
     harness.get_by_label(entry).click();
     harness.run_quiet();
@@ -355,7 +355,7 @@ fn the_running_catalog_can_be_cancelled_from_its_window() -> TestResult {
         })
     })?;
 
-    harness.get_by_label("Creating the P4KX catalog");
+    harness.get_by_role_and_label(Role::Window, "Creating the P4KX catalog");
     harness
         .get_by_role_and_label(Role::Button, "Cancel")
         .click();
@@ -382,7 +382,7 @@ fn the_catalog_windows_speak_german() -> TestResult {
     let mut harness = harness(model);
 
     harness
-        .get_by_role_and_label(Role::Button, "Export")
+        .get_by_role_and_label(Role::MenuItem, "Export")
         .click();
     harness.run_quiet();
     harness.get_by_label("P4KX-Katalog …");

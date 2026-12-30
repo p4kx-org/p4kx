@@ -9,7 +9,6 @@ use p4kx_comparison::{ChangeKind, Entry, EntryChange};
 
 use crate::theme::desktop::ROW_FONT;
 use crate::theme::tokens::Weight;
-use crate::widgets::chip;
 use crate::widgets::text::{line, plain};
 use crate::{ComparisonText, ComparisonView, Texts, format};
 
@@ -30,7 +29,7 @@ pub(super) struct RowGalleys {
 #[derive(Clone, Default)]
 pub(super) struct RowCache {
     key: Option<Id>,
-    chips: Vec<Arc<Galley>>,
+    chips: Vec<String>,
     heads: Vec<String>,
     rows: HashMap<u32, RowGalleys>,
 }
@@ -59,7 +58,7 @@ impl RowCache {
                     ComparisonText::Removed,
                     ComparisonText::Changed,
                 ]
-                .map(|text| chip::galley(ui, &texts.get(text)))
+                .map(|text| texts.get(text))
                 .to_vec(),
                 heads: heads.iter().map(|&text| texts.get(text)).collect(),
                 rows: HashMap::new(),
@@ -79,10 +78,10 @@ impl RowCache {
     }
 
     /// Returns the chip label of `kind`.
-    pub(super) fn chip(&self, kind: ChangeKind) -> Option<Arc<Galley>> {
+    pub(super) fn chip(&self, kind: ChangeKind) -> Option<&str> {
         self.chips
             .get(usize::from(crate::comparison::rank(kind)))
-            .cloned()
+            .map(String::as_str)
     }
 
     /// Returns the texts of the row of change `id`, laid out for a path cell `width` wide in

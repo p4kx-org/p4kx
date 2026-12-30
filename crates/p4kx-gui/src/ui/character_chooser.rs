@@ -3,7 +3,7 @@
 
 use egui::{Align, Label, Layout, Rect, Role, ScrollArea, Sense, Ui, WidgetInfo, pos2, vec2};
 
-use super::search::{eyebrow, field};
+use super::search::{self, Search};
 use crate::theme::desktop::{
     CHANNEL_GAP, MODAL_GROUP_GAP, PREVIEW_HEIGHT, ROW_FONT, TREE_PADDING_LEFT, row_height,
 };
@@ -11,7 +11,7 @@ use crate::theme::ink;
 use crate::theme::tokens::{FS_SM, SPACE_2, Weight};
 use crate::widgets::button::Kind;
 use crate::widgets::frames::{self, Tone};
-use crate::widgets::rows::{RowState, focus_inside, paint_row, row_weight};
+use crate::widgets::rows::{RowState, paint_row, row_weight};
 use crate::widgets::text::{line, paint_left, paint_right, plain};
 use crate::{CharacterText as T, Chooser, ChooserKind, ExtractionText, Model, Texts, format};
 
@@ -44,8 +44,16 @@ pub(super) fn show(ui: &Ui, model: &mut Model) {
             crate::widgets::placement::set_body_width(ui, frames::MODAL_WIDE_BODY_WIDTH);
             let closed = frames::head(ui, (&heading, Tone::Normal), true, Some(&close_dialog));
             let hint = texts.get(T::ChooseHint);
-            let label = ui.label(eyebrow(&heading));
-            changed = field(ui, &mut query, &hint, label.id);
+            let label = heading;
+            changed = Search::new(
+                "character_chooser-filter",
+                texts,
+                &label,
+                &hint,
+                &search::shown(texts, chooser.shown_len()),
+            )
+            .show(ui, &mut query, None)
+            .changed();
             ui.add_space(SPACE_2);
             counts(ui, texts, chooser);
             ui.add_space(MODAL_GROUP_GAP / 4.0);
@@ -142,6 +150,6 @@ fn row(ui: &mut Ui, name: &str, detail: &str) -> bool {
         name_rect.width().max(0.0),
     );
     paint_left(ui, name_rect, galley, colour);
-    focus_inside(ui.painter(), rect, &response);
+    flieder_egui::ViewTheme::focus_inside(ui, &response);
     response.clicked()
 }

@@ -139,7 +139,7 @@ fn a_small_window_keeps_the_toolbar_apart_and_the_whole_tab_reachable() -> TestR
         };
         let (_dir, mut harness) = rendered(language, renderer, [640.0, 400.0])?;
         let field = harness
-            .query_all_by_role(Role::TextInput)
+            .query_all_by_role(Role::SearchInput)
             .next()
             .ok_or("no Entity field")?
             .rect();

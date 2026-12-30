@@ -36,14 +36,14 @@ fn the_menu_lists_the_languages_present_in_the_archive() -> TestResult {
     for entry in ["Keys only", "English", "German"] {
         assert!(
             harness
-                .query_by_role_and_label(Role::RadioButton, entry)
+                .query_by_role_and_label(Role::MenuItemRadio, entry)
                 .is_some(),
             "{entry}"
         );
     }
     assert!(
         harness
-            .query_by_role_and_label(Role::RadioButton, "French")
+            .query_by_role_and_label(Role::MenuItemRadio, "French")
             .is_none(),
         "no French file, no French entry"
     );
@@ -204,6 +204,12 @@ fn the_xml_tab_carries_the_texts_of_the_chosen_language() -> TestResult {
         harness.query_by_label_contains("text=\"Karren\"").is_some(),
         "the XML view shows the German text"
     );
+    harness
+        .get_by_role_and_label(Role::ScrollView, "Converted XML")
+        .focus();
+    harness.run_steps(3);
+    harness.key_press(egui::Key::End);
+    harness.run_steps(3);
     assert!(
         harness
             .query_by_label_contains("missing=\"true\"")

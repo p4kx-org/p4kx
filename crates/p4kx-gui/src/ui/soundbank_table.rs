@@ -19,7 +19,7 @@ use crate::theme::sound_metrics::{
     SOUND_CODEC_COLUMN, SOUND_COLUMN_MIN, SOUND_DURATION_COLUMN, SOUND_ID_COLUMN,
 };
 use crate::theme::tokens::Weight;
-use crate::widgets::rows::{RowState, focus_inside, row_weight};
+use crate::widgets::rows::{RowState, row_weight};
 use crate::widgets::scroll_region::{self, Stand};
 use crate::widgets::table_row::RowSlots;
 use crate::widgets::text::{caps, line, plain};
@@ -162,6 +162,7 @@ pub(super) fn show(
     let laid = cached(ui, texts, bank.serial(), sounds);
     ui.spacing_mut().item_spacing = Vec2::ZERO;
     let left = ui.max_rect().left();
+    let focus_ui = ui.new_child(egui::UiBuilder::new());
     let mut table = builder(ui);
     if let Some(offset) = region.requested() {
         table = table.vertical_scroll_offset(offset.y);
@@ -179,7 +180,7 @@ pub(super) fn show(
         left,
     };
     let mut outcome = Outcome::default();
-    let output = grid(table, &rows, &mut outcome);
+    let output = grid(&focus_ui, table, &rows, &mut outcome);
     let stand = Stand {
         offset: output.state.clamped_offset(),
         view: output.inner_rect.size(),
@@ -197,7 +198,12 @@ pub(super) fn show(
     outcome.clicked
 }
 
-fn grid(table: TableBuilder<'_>, rows: &Rows<'_>, outcome: &mut Outcome) -> ScrollAreaOutput<()> {
+fn grid(
+    focus_ui: &Ui,
+    table: TableBuilder<'_>,
+    rows: &Rows<'_>,
+    outcome: &mut Outcome,
+) -> ScrollAreaOutput<()> {
     table
         .header(row_height(), |mut header| {
             for (index, label) in rows.laid.heads.iter().enumerate() {
@@ -221,7 +227,7 @@ fn grid(table: TableBuilder<'_>, rows: &Rows<'_>, outcome: &mut Outcome) -> Scro
                 };
                 let active = rows.selected == Some(sound.id());
                 let state = RowState::of(active, false, rows.hovered == Some(index));
-                let response = show_row(row, texts, state);
+                let response = show_row(focus_ui, row, texts, state);
                 if response.clicked() {
                     outcome.clicked = Some(sound.id());
                 }
@@ -290,7 +296,7 @@ fn head_cell(ui: &Ui, label: &str, left: f32) {
         );
 }
 
-fn show_row(mut row: TableRow<'_, '_>, texts: &Row, state: RowState) -> Response {
+fn show_row(focus_ui: &Ui, mut row: TableRow<'_, '_>, texts: &Row, state: RowState) -> Response {
     row.set_hovered(false);
     let (_, colour) = state.colours();
     let active = state == RowState::Active;
@@ -314,13 +320,9 @@ fn show_row(mut row: TableRow<'_, '_>, texts: &Row, state: RowState) -> Response
     });
     let response = row.response();
     if let Some(slots) = slots {
-        slots.paint(&response, state, index % 2 == 1);
+        slots.paint(focus_ui, &response, state, index % 2 == 1);
     }
     response.widget_info(|| WidgetInfo::selected(Role::Row, true, active, &texts.name));
-    focus_inside(
-        &response.ctx.layer_painter(response.layer_id),
-        response.rect,
-        &response,
-    );
+
     response
 }

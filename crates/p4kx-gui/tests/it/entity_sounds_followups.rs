@@ -38,7 +38,9 @@ fn languages(harness: &Harness<'_, Model>) -> Vec<(Option<String>, bool)> {
 
 fn choose(harness: &mut Harness<'_, Model>, label: &str) -> TestResult {
     let before = harness.state().sounds().sounds_serial();
-    harness.get_by_role_and_label(Role::Button, label).click();
+    harness
+        .get_by_role_and_label(Role::RadioButton, label)
+        .click();
     harness.run_steps(2);
     wait_until(harness, "the chosen language", |model| {
         model.sounds().sounds_serial() > before
@@ -136,7 +138,7 @@ fn the_chosen_language_is_exposed_as_selected() -> TestResult {
 
     let selected = |harness: &Harness<'_, Model>, label: &str| {
         harness
-            .get_by_role_and_label(Role::Button, label)
+            .get_by_role_and_label(Role::RadioButton, label)
             .accesskit_node()
             .toggled()
     };

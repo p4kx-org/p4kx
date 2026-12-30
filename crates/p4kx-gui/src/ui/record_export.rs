@@ -4,11 +4,9 @@
 use egui::{Align, Layout, Ui};
 use p4kx_export::{FLAT_CSV_FILE, FLAT_NDJSON_FILE, NDJSON_FILE};
 
-use super::extraction::{
-    POLICIES, folder_field, foot, group_label, new_folder_name, number, refusal_notice,
-};
+use super::extraction::{folder_field, foot, new_folder_name, number, refusal_notice};
 use super::filter_text::problem_text;
-use super::search::filter_field;
+use super::search::Search;
 use super::{Dialog, Requests, regions};
 use crate::theme::desktop::MODAL_GROUP_GAP;
 use crate::theme::ink;
@@ -118,21 +116,22 @@ fn body(
 }
 
 fn formats(ui: &mut Ui, texts: &Texts, setup: &mut RecordExportSetup) {
-    group_label(ui, &texts.get(T::FormHeading));
-    for form in crate::RECORD_FORMS {
+    let forms = crate::RECORD_FORMS.map(|form| {
         let label = match form {
             RecordForm::Ndjson => texts.format(T::FormNdjson, &[("name", NDJSON_FILE.into())]),
             RecordForm::FlatCsv => texts.format(T::FormFlatCsv, &[("name", FLAT_CSV_FILE.into())]),
             RecordForm::FlatCsvRaw => texts.get(T::FormFlatCsvRaw),
-            RecordForm::FlatCsvStrict => "CSV (RFC 4180)".into(),
+            RecordForm::FlatCsvStrict => texts.get(T::FormFlatCsvStrict),
             RecordForm::FlatNdjson => {
                 texts.format(T::FormFlatNdjson, &[("name", FLAT_NDJSON_FILE.into())])
             }
             RecordForm::Json | RecordForm::Xml => texts.get(T::FormJson),
         };
-        if toggle::radio(ui, setup.form() == form, &label, true).clicked() {
-            setup.set_form(form);
-        }
+        (form, label, true)
+    });
+    if let Some(form) = toggle::radio(ui, "form", &texts.get(T::FormHeading), setup.form(), &forms)
+    {
+        setup.set_form(form);
     }
     let mut tags = setup.tags();
     let enabled = crate::form_annotates_tags(setup.form());
@@ -148,14 +147,8 @@ fn destination(
     new_folder: &str,
 ) -> Option<Action> {
     let mut action = None;
-    group_label(ui, &texts.get(ExtractionText::TargetHeading));
-    for (kind, text) in [
-        (TargetKind::NewFolder, ExtractionText::TargetNew),
-        (TargetKind::ExistingFolder, ExtractionText::TargetExisting),
-    ] {
-        if toggle::radio(ui, setup.kind() == kind, &texts.get(text), true).clicked() {
-            setup.set_kind(kind);
-        }
+    if let Some(kind) = super::extraction::target_kind(ui, texts, setup.kind()) {
+        setup.set_kind(kind);
     }
     ui.horizontal(|ui| {
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -175,7 +168,6 @@ fn destination(
 
 /// Shows the choice of the Records: the selection of the Record tree or a record-path filter.
 fn records(ui: &mut Ui, texts: &Texts, setup: &mut RecordExportSetup) {
-    group_label(ui, &texts.get(T::ScopeHeading));
     let tree_label = setup.tree().filter(|tree| !tree.is_empty()).map_or_else(
         || texts.get(T::ScopeTreeNone),
         |tree| {
@@ -191,26 +183,33 @@ fn records(ui: &mut Ui, texts: &Texts, setup: &mut RecordExportSetup) {
         },
     );
     let has_tree = setup.tree().is_some_and(|tree| !tree.is_empty());
-    let selected = setup.scope() == RecordScope::Tree;
-    if toggle::radio(ui, selected, &tree_label, has_tree).clicked() {
-        setup.set_scope(RecordScope::Tree);
-    }
-    let filter_label = texts.get(T::ScopeFilter);
-    let by_filter = setup.scope() == RecordScope::Filter;
-    let radio = toggle::radio(ui, by_filter, &filter_label, true);
-    if radio.clicked() {
-        setup.set_scope(RecordScope::Filter);
+    let choices = [
+        (RecordScope::Tree, tree_label, has_tree),
+        (RecordScope::Filter, texts.get(T::ScopeFilter), true),
+    ];
+    if let Some(scope) = toggle::radio(
+        ui,
+        "scope",
+        &texts.get(T::ScopeHeading),
+        setup.scope(),
+        &choices,
+    ) {
+        setup.set_scope(scope);
     }
     let problem = setup
         .filter_error()
         .map(|problem| problem_text(texts, &problem));
     let hint = texts.get(T::FilterHint);
-    if filter_field(
-        ui,
-        setup.filter_mut(),
-        (&hint, radio.id),
-        problem.as_deref(),
-    ) {
+    if Search::new(
+        "record-export-filter",
+        texts,
+        &texts.get(T::ScopeFilter),
+        &hint,
+        &hint,
+    )
+    .show(ui, setup.filter_mut(), problem.as_deref())
+    .changed()
+    {
         setup.set_scope(RecordScope::Filter);
     }
 }
@@ -226,10 +225,7 @@ fn target_details(ui: &mut Ui, texts: &Texts, setup: &mut RecordExportSetup, new
         return;
     }
     ui.add_space(MODAL_GROUP_GAP);
-    group_label(ui, &texts.get(ExtractionText::PolicyHeading));
-    for (policy, text) in POLICIES {
-        if toggle::radio(ui, setup.policy() == policy, &texts.get(text), true).clicked() {
-            setup.set_policy(policy);
-        }
+    if let Some(policy) = super::extraction::conflict_policy(ui, texts, setup.policy()) {
+        setup.set_policy(policy);
     }
 }

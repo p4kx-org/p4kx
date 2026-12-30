@@ -1,19 +1,17 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use egui::{Margin, Panel, Rect, Sense, Ui, pos2, vec2};
+use egui::{Margin, Panel, Ui};
 
 use super::{channels, regions, tree};
 use crate::theme::desktop::{
-    BUTTON_XS_HEIGHT, PAGE_CHEVRON, SIDEBAR_MAX_WIDTH, SIDEBAR_MIN_WIDTH, SIDEBAR_WIDTH,
+    BUTTON_XS_HEIGHT, SIDEBAR_MAX_WIDTH, SIDEBAR_MIN_WIDTH, SIDEBAR_WIDTH,
 };
 use crate::theme::tokens::SPACE_1;
 use crate::theme::window_metrics::{SIDEBAR_COLLAPSE_WIDTH, SIDEBAR_RAIL_WIDTH};
-use crate::widgets::button::ghost_icon;
 use crate::widgets::frames::{self, px};
-use crate::widgets::pagination::chevron;
-use crate::widgets::tooltip;
 use crate::{Model, Text};
+use flieder_egui::symbol::Glyph;
 
 /// Returns whether a window of `width` is too narrow for the sidebar to stand beside the work
 /// surface unasked.
@@ -74,19 +72,6 @@ fn toggle(ui: &mut Ui, model: &Model, open: bool) -> bool {
     } else {
         Text::SidebarShow
     });
-    let (rect, response) = ui.allocate_exact_size(
-        vec2(
-            ui.available_width(),
-            crate::theme::ink::target(BUTTON_XS_HEIGHT),
-        ),
-        Sense::click(),
-    );
-    ghost_icon(ui, &response, &label, |colour| {
-        let icon = Rect::from_center_size(rect.center(), vec2(PAGE_CHEVRON, PAGE_CHEVRON));
-        chevron(ui, pos2(icon.min.x, icon.min.y), open, colour);
-    });
-    tooltip::hover(response, |ui| {
-        tooltip::line(ui, label.as_str());
-    })
-    .clicked()
+    let icon = if open { Glyph::Collapse } else { Glyph::Expand };
+    crate::widgets::button::symbol(ui, icon, &label).clicked()
 }

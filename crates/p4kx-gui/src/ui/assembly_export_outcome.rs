@@ -11,19 +11,19 @@ use super::assembly_export_notes::notes;
 use super::assembly_export_progress::stage_share;
 use super::extraction_outcome::decorate;
 use super::model_export_outcome::no_record;
-use super::record_export_outcome::{list, outcome_window};
+use super::record_export_outcome::outcome_window;
+use super::report;
 use super::source_origin;
+use super::task::Status;
 use crate::model_info::printable;
 use crate::theme::desktop::MODAL_WIDTH;
 use crate::theme::ink;
-use crate::widgets::button::Kind;
 use crate::widgets::frames::{self, Tone};
-use crate::widgets::indicator;
 use crate::widgets::placement;
 use crate::{
     AssemblyExportForm, AssemblyExportProgress, AssemblyExportStage, AssemblyExportStatus,
-    AssemblyExportSummary, AssemblyExportText as T, ExtractionText, Language, Model,
-    ModelExportFailure, ModelExportText, Texts, format,
+    AssemblyExportSummary, AssemblyExportText as T, Language, Model, ModelExportFailure,
+    ModelExportText, Texts, format,
 };
 
 const REFRESH: Duration = Duration::from_millis(100);
@@ -51,7 +51,8 @@ pub(super) fn show(ui: &Ui, model: &mut Model) {
                 .show(ui.ctx(), |ui| {
                     frames::head(ui, (&title, Tone::Normal), false, None);
                     let package = run.form() == AssemblyExportForm::Package;
-                    cancel = running(ui, texts, (run.name(), progress, package), cancelling);
+                    cancel = running(texts, (run.name(), progress, package))
+                        .window(ui, texts, &title, cancelling);
                 });
             decorate(ui, shown, Tone::Normal);
             ui.ctx().request_repaint_after(REFRESH);
@@ -60,7 +61,7 @@ pub(super) fn show(ui: &Ui, model: &mut Model) {
             let laid = Laid::get(ui, texts, (run.id(), summary));
             let title = titles(run.is_container(), run.form()).1;
             close = outcome_window(ui, texts, (OUTCOME, title.into(), Tone::Normal), |ui| {
-                finished(ui, texts, &laid, summary);
+                ui.push_id(run.id(), |ui| finished(ui, texts, &laid, summary));
             });
         }
         AssemblyExportStatus::Cancelled => {
@@ -148,11 +149,9 @@ pub(super) fn failed(
 }
 
 fn running(
-    ui: &mut Ui,
     texts: &Texts,
     (name, progress, package): (&str, AssemblyExportProgress, bool),
-    cancelling: bool,
-) -> bool {
+) -> Status {
     let name = ("name", FluentValue::from(name.to_owned()));
     let text = match progress.stage {
         AssemblyExportStage::Resolving => texts.format(T::Resolving, &[name]),
@@ -171,13 +170,9 @@ fn running(
             &[("size", format::size(progress.done, texts.language()).into())],
         ),
     };
-    indicator::task(ui, &text, stage_share(progress), cancelling);
-    frames::foot_rule(ui);
-    if cancelling {
-        indicator::waiting(ui, true, &texts.get(ExtractionText::Cancelling));
-        false
-    } else {
-        frames::foot_action(ui, &texts.get(ExtractionText::Cancel), Kind::Ghost)
+    Status {
+        label: text,
+        count: stage_share(progress),
     }
 }
 
@@ -295,18 +290,18 @@ fn finished(ui: &mut Ui, texts: &Texts, laid: &Laid, summary: &AssemblyExportSum
             summary.glb_contains_encrypted_source(),
         );
     }
-    list(
+    report::formatted(
         ui,
+        texts,
         (&laid.textures_heading, "assembly-export-textures"),
         &laid.textures,
-        None,
         true,
     );
-    list(
+    report::formatted(
         ui,
+        texts,
         (&laid.heading, "assembly-export-report"),
         &laid.issues,
-        None,
         true,
     );
 }

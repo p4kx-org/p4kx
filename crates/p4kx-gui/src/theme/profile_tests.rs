@@ -33,37 +33,6 @@ pub(crate) fn switch_contrast(mut check: impl FnMut(&mut egui::Ui)) {
 }
 
 #[test]
-fn the_selected_tab_stays_visible_when_the_label_widths_change() {
-    use egui_kittest::kittest::Queryable;
-
-    let labels = ["Archiv", "Vergleich", "Inhaltssuche", "Abfragen", "UI"].map(str::to_owned);
-    let mut harness = Harness::builder()
-        .with_context_setup(theme::apply)
-        .with_size([220.0, 100.0])
-        .build_ui_state(
-            move |ui, design: &mut Design| {
-                let profile = theme::Profile {
-                    design: *design,
-                    ..Default::default()
-                };
-                theme::paint(ui, profile, theme::Platform::default(), |ui, _| {
-                    crate::widgets::tab::tab_bar(ui, &labels, labels.len() - 1);
-                });
-            },
-            Design::Flieder,
-        );
-    for design in [Design::Flieder, Design::Krt, Design::Flieder] {
-        *harness.state_mut() = design;
-        harness.run_steps(3);
-        let rect = harness.get_by_label("UI").rect();
-        assert!(
-            rect.width() >= 36.0 && rect.right() <= 220.0,
-            "{design:?}: {rect:?}"
-        );
-    }
-}
-
-#[test]
 fn hovering_a_krt_filter_keeps_the_count_legible() {
     use egui_kittest::kittest::Queryable;
     use flieder_egui::segmented::{self, Kind, Segment};
@@ -163,8 +132,22 @@ fn check_profile(mode: Mode, choice: Theme, notices: &Notices) {
 
     let colours = ink::resolve(mode, choice);
     assert_eq!(colours.validate(), Ok(()), "{mode:?} {choice:?}");
-    let expected = super::styled(Design::Krt, Mode::Dark, Density::Comfortable, false).0;
-    let style = super::styled(Design::Personal(choice), mode, Density::Comfortable, false).0;
+    let expected = super::styled(
+        Design::Krt,
+        Mode::Dark,
+        Density::Comfortable,
+        false,
+        flieder_egui::system::Settings::default(),
+    )
+    .0;
+    let style = super::styled(
+        Design::Personal(choice),
+        mode,
+        Density::Comfortable,
+        false,
+        flieder_egui::system::Settings::default(),
+    )
+    .0;
     assert_eq!(
         style.visuals.text_options, expected.visuals.text_options,
         "keep the font atlas valid for cached galleys in {mode:?}"

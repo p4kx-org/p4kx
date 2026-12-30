@@ -1,31 +1,22 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
+use flieder_egui::progress::Count;
+
 use crate::{AssemblyExportProgress, AssemblyExportStage};
 
-/// How far the step the export is at has come, from `0.0` to `1.0`, or `None` for a step whose
-/// size is not known beforehand: only the Interior counts its containers and, within one, its
-/// model files; a container on its own counts as one container.
-#[expect(
-    clippy::cast_precision_loss,
-    reason = "the containers and model files of an Interior fit f32's integers"
-)]
-pub(super) fn stage_share(progress: AssemblyExportProgress) -> Option<f32> {
-    match progress.stage {
-        AssemblyExportStage::Interior => {
-            let models = if progress.total == 0 {
-                0.0
-            } else {
-                progress.done as f32 / progress.total as f32
-            };
-            let containers = progress.containers_total.max(1) as f32;
-            let read = (progress.containers_done as f32 + models.clamp(0.0, 1.0)) / containers;
-            Some(read.clamp(0.0, 1.0))
-        }
-        AssemblyExportStage::Resolving
-        | AssemblyExportStage::Reading
-        | AssemblyExportStage::Writing => None,
+/// Weights containers equally, using the current model count for the partial container.
+pub(super) fn stage_share(progress: AssemblyExportProgress) -> Option<Count> {
+    if progress.stage != AssemblyExportStage::Interior {
+        return None;
     }
+    let models = progress.total.max(1);
+    let total = progress.containers_total.max(1).checked_mul(models)?;
+    let done = progress
+        .containers_done
+        .checked_mul(models)?
+        .checked_add(progress.done.min(progress.total))?;
+    Count::new(done, total)
 }
 
 #[cfg(test)]
@@ -74,7 +65,11 @@ mod tests {
             interior((2, 3), (10, 10)),
         ];
 
-        let shares: Vec<f32> = steps.into_iter().filter_map(stage_share).collect();
+        let shares: Vec<f32> = steps
+            .into_iter()
+            .filter_map(stage_share)
+            .map(Count::fraction)
+            .collect();
 
         assert_eq!(shares.len(), 6, "every step has a share");
         assert!(
@@ -92,7 +87,7 @@ mod tests {
         let start = stage_share(interior((0, 0), (0, 4)));
         let end = stage_share(interior((0, 0), (4, 4)));
 
-        assert_eq!(start, Some(0.0));
-        assert_eq!(end, Some(1.0));
+        assert_eq!(start.map(Count::fraction), Some(0.0));
+        assert_eq!(end.map(Count::fraction), Some(1.0));
     }
 }

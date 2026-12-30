@@ -127,10 +127,7 @@ fn the_quiet_danger_button_takes_the_tints_of_the_theme() {
 }
 
 #[test]
-fn the_danger_button_is_filled_red_after_the_theme() {
-    use crate::theme::palette;
-    use crate::widgets::button::{Kind, Phase, look};
-
+fn the_desktop_spec_names_the_danger_colours() {
     let json = spec();
     assert_eq!(
         json["buttonDanger"]["background"].as_str(),
@@ -141,17 +138,5 @@ fn the_danger_button_is_filled_red_after_the_theme() {
         json["buttonDanger"]["hoverBackground"].as_str(),
         Some("color-danger-hover"),
         "spec hover"
-    );
-
-    let rest = look(Kind::Danger, Phase::Rest);
-    assert_eq!(
-        (rest.fill, rest.text),
-        (palette::DANGER, palette::WHITE),
-        "rest"
-    );
-    assert_eq!(
-        look(Kind::Danger, Phase::Hover).fill,
-        palette::DANGER_HOVER,
-        "hover"
     );
 }

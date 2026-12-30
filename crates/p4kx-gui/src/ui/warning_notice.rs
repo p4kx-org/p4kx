@@ -14,6 +14,10 @@ pub(super) fn failure(ui: &mut Ui, id: &'static str, text: &str, foreground: Col
     live(ui, id, text, Severity::Error, foreground);
 }
 
+pub(super) fn failure_response(ui: &mut Ui, id: Id, reason: &str) -> Response {
+    ui.add(message(id, reason, Severity::Error, ink::error()))
+}
+
 pub(super) fn live(
     ui: &mut Ui,
     id: &'static str,
@@ -21,13 +25,22 @@ pub(super) fn live(
     severity: Severity,
     foreground: Color32,
 ) -> Response {
+    ui.add(message(Id::unique(id), text, severity, foreground))
+}
+
+pub(super) const fn message(
+    id: Id,
+    text: &str,
+    severity: Severity,
+    foreground: Color32,
+) -> Notice<'_> {
     let style = NoticeStyle {
         background: Color32::TRANSPARENT,
         foreground,
         padding: Margin::ZERO,
         radius: CORNER_TILE,
     };
-    ui.add(Notice::new(text, severity, style).with_id(Id::unique(id)))
+    Notice::new(text, severity, style).with_id(id)
 }
 
 pub(super) fn show(ui: &mut Ui, id: &'static str, notice: &str, detail: Option<&str>) {

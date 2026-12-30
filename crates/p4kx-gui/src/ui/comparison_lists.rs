@@ -1,85 +1,65 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use std::sync::Arc;
-
-use egui::{Id, Ui, UiBuilder};
+use egui::Ui;
 
 use super::record_list::{self, RecordAction};
-use crate::widgets::tab::{self, TabLabel};
+use crate::widgets::tab;
 use crate::{
     ComparisonList, ComparisonText, ComparisonView, Model, RecordChangeView, SchemaText,
-    SchemaView, Text, Texts, format,
+    SchemaView, Text, format,
 };
 
-const LISTS: [ComparisonList; 3] = [
-    ComparisonList::Entries,
-    ComparisonList::Records,
-    ComparisonList::Schema,
-];
-
-/// Shows the `.tab-nav` that switches between the Entry, Record and schema list once the Record
-/// level was compared.
+/// The optional schema and the visible counts belong to the current Comparison.
 pub(super) fn tabs(ui: &mut Ui, model: &mut Model) {
     let Some(view) = model.comparison().view() else {
         return;
     };
-    if view.records().is_none() {
+    let Some(records) = view.records() else {
         return;
-    }
-    let labels = labels(ui, model.texts(), view);
-    let current = LISTS
-        .iter()
-        .position(|&list| list == view.list())
-        .unwrap_or(0);
-    let clicked = ui
-        .scope_builder(UiBuilder::new().id_salt("comparison-lists"), |ui| {
-            tab::tabs(ui, &labels, current)
-        })
-        .inner
-        .and_then(|index| LISTS.get(index).copied());
-    if let (Some(list), Some(view)) = (clicked, model.comparison_mut().view_mut()) {
-        view.show_list(list);
-    }
-}
-
-/// Returns the tabs with the number of shown Entries and Records and of the structs and enums
-/// that differ, laid out again only when the language, the Comparison or a number changes.
-fn labels(ui: &Ui, texts: &Texts, view: &ComparisonView) -> Arc<[TabLabel]> {
-    let records = view.records().map_or(0, |records| records.shown().len());
-    let schema = view
-        .schema()
-        .map(|schema| schema.ok().map(SchemaView::changed));
-    let key = Id::unique((
-        texts.language(),
-        view.generation(),
-        view.shown().len(),
-        records,
-        schema,
-        ui.ctx().pixels_per_point().to_bits(),
-    ));
-    let id = Id::unique("comparison-list-tabs");
-    if let Some((known, labels)) = ui.data(|data| data.get_temp::<(Id, Arc<[TabLabel]>)>(id))
-        && known == key
-    {
-        return labels;
-    }
-    let number = |value: u64| format::number(value, texts.language());
-    let count = |value: usize| u64::try_from(value).unwrap_or(u64::MAX);
-    let tab = |text: Text, value: Option<u64>| {
-        TabLabel::new(ui, &texts.get(text), value.map(number).as_deref())
+    };
+    let texts = model.texts();
+    let count = |size| Some(u64::try_from(size).unwrap_or(u64::MAX));
+    let counted = |key, text: Text, amount: Option<u64>| {
+        let label = texts.get(text);
+        let Some(amount) = amount else {
+            return (key, label);
+        };
+        let caption = texts.format(
+            Text::CountedTab,
+            &[
+                ("label", label.into()),
+                ("number", format::number(amount, texts.language()).into()),
+            ],
+        );
+        (key, caption)
     };
     let mut labels = vec![
-        tab(
+        counted(
+            ComparisonList::Entries,
             ComparisonText::LevelEntries.into(),
-            Some(count(view.shown().len())),
+            count(view.shown().len()),
         ),
-        tab(ComparisonText::LevelRecords.into(), Some(count(records))),
+        counted(
+            ComparisonList::Records,
+            ComparisonText::LevelRecords.into(),
+            count(records.shown().len()),
+        ),
     ];
-    labels.extend(schema.map(|changed| tab(SchemaText::Tab.into(), changed)));
-    let labels: Arc<[TabLabel]> = labels.into();
-    ui.data_mut(|data| data.insert_temp(id, (key, Arc::clone(&labels))));
-    labels
+    if let Some(schema) = view.schema() {
+        labels.push(counted(
+            ComparisonList::Schema,
+            SchemaText::Tab.into(),
+            schema.ok().map(SchemaView::changed),
+        ));
+    }
+    let id = ui.make_persistent_id("comparison-lists");
+    let title = texts.get(ComparisonText::TabComparison);
+    if let Some(list) = tab::tabs(ui, id, &title, view.list(), &labels)
+        && let Some(view) = model.comparison_mut().view_mut()
+    {
+        view.show_list(list);
+    }
 }
 
 /// Returns whether the Record list is shown.

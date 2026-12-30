@@ -36,6 +36,7 @@ pub(crate) struct Selection {
     lifetime: Arc<()>,
     parent: Option<PathBuf>,
     name: String,
+    suggested_name: String,
     focus_name: bool,
     picker_failure: Option<PickerFailure>,
 }
@@ -53,8 +54,8 @@ impl Selection {
         self.parent.as_deref()
     }
 
-    pub(crate) const fn name_mut(&mut self) -> &mut String {
-        &mut self.name
+    pub(crate) fn edit_name(&mut self) -> (&mut String, &str) {
+        (&mut self.name, &self.suggested_name)
     }
 
     pub(crate) fn take_focus(&mut self) -> bool {
@@ -138,6 +139,7 @@ impl TargetSelection {
             scope,
             lifetime: Arc::new(()),
             parent,
+            suggested_name: name.clone(),
             name,
             focus_name: true,
             picker_failure: None,

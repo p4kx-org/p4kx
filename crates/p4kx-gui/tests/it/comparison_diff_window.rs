@@ -120,7 +120,6 @@ fn selecting_a_changed_text_entry_shows_both_sides_next_to_each_other() -> TestR
         "Lines 1–4 | Lines 1–5",
         "Removed line 2: b",
         "Added line 2: B",
-        "Added line 5: e",
         "Difference 1 of 1",
     ] {
         assert!(harness.query_by_label(label).is_some(), "{label}");
@@ -137,6 +136,11 @@ fn selecting_a_changed_text_entry_shows_both_sides_next_to_each_other() -> TestR
             .is_disabled(),
         "one hunk only"
     );
+    harness.get_by_label("Line differences").focus();
+    harness.run_quiet();
+    harness.key_press(Key::End);
+    harness.run_quiet();
+    harness.get_by_label("Added line 5: e");
     Ok(())
 }
 

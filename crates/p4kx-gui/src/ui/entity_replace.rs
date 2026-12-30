@@ -5,13 +5,13 @@ use egui::{Align, Label, Layout, Rect, Role, ScrollArea, Sense, Ui, WidgetInfo, 
 use p4kx_assembly::{ItemFacts, PortConstraints};
 use p4kx_extraction::Guid;
 
-use super::search::{eyebrow, field};
+use super::search::{self, Search};
 use crate::theme::assembly_metrics::{REPLACE_HEAD_GAP, REPLACE_LIST_HEIGHT};
 use crate::theme::desktop::{CHANNEL_GAP, ROW_FONT, TREE_PADDING_LEFT, row_height};
 use crate::theme::ink;
 use crate::theme::tokens::{FS_SM, SPACE_2, Weight};
 use crate::widgets::frames::{self, Tone};
-use crate::widgets::rows::{RowState, focus_inside, paint_row, row_weight};
+use crate::widgets::rows::{RowState, paint_row, row_weight};
 use crate::widgets::text::{line, paint_left, paint_right, plain};
 use crate::{EntityText, Model, ReplaceChooser, Text, Texts, format};
 
@@ -41,8 +41,16 @@ pub(super) fn show(ui: &Ui, model: &mut Model) {
             takes(ui, texts, chooser);
             ui.add_space(REPLACE_HEAD_GAP);
             let hint = texts.get(EntityText::ReplaceHint);
-            let label = ui.label(eyebrow(&texts.get(EntityText::Label)));
-            changed = field(ui, &mut query, &hint, label.id);
+            let label = texts.get(EntityText::Label);
+            changed = Search::new(
+                "entity_replace-filter",
+                texts,
+                &label,
+                &hint,
+                &search::shown(texts, chooser.shown_len()),
+            )
+            .show(ui, &mut query, None)
+            .changed();
             ui.add_space(SPACE_2);
             counts(ui, texts, chooser);
             let picked = list(ui, texts, chooser);
@@ -228,7 +236,7 @@ fn row(ui: &mut Ui, texts: &Texts, name: &str, (facts, fits): (&ItemFacts, bool)
         name_rect.width().max(0.0),
     );
     paint_left(ui, name_rect, galley, colour);
-    focus_inside(ui.painter(), rect, &response);
+    flieder_egui::ViewTheme::focus_inside(ui, &response);
     response.clicked()
 }
 

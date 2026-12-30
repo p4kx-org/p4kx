@@ -9,7 +9,6 @@ use std::error::Error;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use egui_kittest::Harness;
-use egui_kittest::kittest::Queryable;
 use p4kx_gui::{
     ArchiveKey, AudioOutput, AudioPreview, Browser, Language, Model, Player, Preview, SoundSource,
     StreamGuard, ui,
@@ -171,7 +170,7 @@ pub(crate) fn player(model: &Model) -> Option<&Player> {
 }
 
 pub(crate) fn select(harness: &mut Harness<'_, Model>, name: &str) -> TestResult {
-    harness.get_by_label(name).click();
+    crate::waiting::click_entry(harness, name);
     wait_until(harness, |model| {
         audio(model).is_some_and(|audio| !audio.is_busy())
     })

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use egui::{Align, Layout, Ui};
+use egui::Ui;
 
 use crate::theme::desktop::SPINNER_INLINE;
 use crate::theme::ink;
@@ -47,28 +47,28 @@ pub(super) fn show(ui: &mut Ui, texts: &Texts, session: &LoadoutSession) -> bool
         ],
         ui.available_width(),
     );
-    let mut clicked = false;
-    let titled = |ui: &mut Ui| {
-        ui.label(name);
-        if session.is_resolving() {
-            indicator::spinner(ui, SPINNER_INLINE);
-        }
-    };
-    let controls = |ui: &mut Ui| {
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            clicked = button::button(ui, Kind::Ghost, Size::Compact, &reset, any).clicked();
-            ui.label(note);
-        });
-    };
-    if one_line {
-        ui.horizontal(|ui| {
-            titled(ui);
-            controls(ui);
-        });
+    let available = ui.available_width();
+    let controls_width = line(ui, note.clone(), f32::INFINITY).size().x
+        + gap
+        + button::width(ui, Size::Compact, &reset);
+    let title_width = if one_line {
+        available - controls_width - gap
     } else {
-        ui.horizontal(titled);
-        ui.horizontal(controls);
-    }
+        available
+    };
+    let id = ui.make_persistent_id("loadout-heading");
+    let clicked = super::panes::toolbar(ui, id, |toolbar| {
+        toolbar.group(id.with("title"), title_width, |ui| {
+            ui.label(name);
+            if session.is_resolving() {
+                indicator::spinner(ui, SPINNER_INLINE);
+            }
+        });
+        toolbar.group(id.with("actions"), controls_width, |ui| {
+            ui.label(note);
+            button::button(ui, Kind::Ghost, Size::Compact, &reset, any).clicked()
+        })
+    });
     ui.add_space(SPACE_2);
     clicked
 }

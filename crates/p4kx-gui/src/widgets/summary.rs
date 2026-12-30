@@ -10,9 +10,9 @@ use super::frames::accent_edge;
 use super::rows::chevron;
 use super::text::{caps, line, paint_left, plain};
 use crate::theme::desktop::{
-    ACCENT_BAR, CHEVRON, CHIP_PADDING_X, CHIP_PADDING_Y, FACT_KEY_GAP, FACT_KEY_SIZE,
-    FACT_KEY_TRACKING, FACT_VALUE_MIN_CHARS, FACT_VALUE_SIZE, FACTS_GAP, FACTS_PADDING_X,
-    FACTS_PADDING_Y, KPI_PADDING_X, KPI_PADDING_Y, KPI_VALUE_SIZE,
+    ACCENT_BAR, CHEVRON, FACT_KEY_GAP, FACT_KEY_SIZE, FACT_KEY_TRACKING, FACT_VALUE_MIN_CHARS,
+    FACT_VALUE_SIZE, FACTS_GAP, FACTS_PADDING_X, FACTS_PADDING_Y, KPI_PADDING_X, KPI_PADDING_Y,
+    KPI_VALUE_SIZE,
 };
 use crate::theme::ink;
 use crate::theme::tokens::{CORNER_SM, CORNER_TILE, RADIUS_SM, SPACE_1, Weight};
@@ -166,10 +166,13 @@ impl FactsStrip {
 
 /// Shows a `.kpi-total` tile of `width` with the chip `label` in `tone` and the `value`.
 pub(crate) fn kpi_tile(ui: &mut Ui, label: &str, value: &str, tone: Tone, width: f32) {
-    let label_galley = chip::galley(ui, label);
+    let badge = chip::badge(label, tone);
     let value_galley = line(ui, plain(value, KPI_VALUE_SIZE, Weight::Bold), width);
-    let chip_height = 2.0f32.mul_add(CHIP_PADDING_Y, label_galley.size().y);
-    let chip_width = 2.0f32.mul_add(CHIP_PADDING_X, label_galley.size().x);
+    let chip_height = 2.0f32.mul_add(
+        ui.spacing().button_padding.y,
+        ui.text_style_height(&egui::TextStyle::Body),
+    );
+    let chip_width = badge.width(ui);
     let inline = ink::branded()
         && chip_width + value_galley.size().x + ink::gap() <= 2.0f32.mul_add(-KPI_PADDING_X, width);
     let content = if inline {
@@ -201,7 +204,7 @@ pub(crate) fn kpi_tile(ui: &mut Ui, label: &str, value: &str, tone: Tone, width:
                 inner.top() + chip_height / 2.0
             },
         ),
-        label_galley,
+        label,
         tone,
     );
     ui.painter().galley(

@@ -16,16 +16,15 @@ use crate::theme::tokens::{FS_XS, SPACE_1, SPACE_2, Weight};
 use crate::widgets::button::{self, Kind, Size};
 use crate::widgets::frames;
 use crate::widgets::indicator::spinner;
-use crate::widgets::slider::{Steps, slider};
 use crate::widgets::text::{line, paint_left, plain};
-use crate::widgets::toggle::{checkbox, radio};
+use crate::widgets::toggle::checkbox;
 use crate::{CharacterText as T, CharactersTab, ChooserKind, Model, Texts};
+use egui::emath::Numeric;
+use flieder_egui::inputs::{Change, Scale, Slider};
+use flieder_egui::selection::{Row, RowEvent};
 
 const BODIES: [BodyVariant; 2] = [BodyVariant::Male, BodyVariant::Female];
-const STRENGTH: Steps = Steps {
-    step: 0.05,
-    page: 0.25,
-};
+const STRENGTH_STEP: f64 = 0.05;
 
 enum Ask {
     Body(BodyVariant),
@@ -287,26 +286,36 @@ fn expressions(ui: &mut Ui, tab: &CharactersTab, texts: &Texts) -> Option<Ask> {
                             .map_or_else(String::new, |one| one.name().to_owned())
                     },
                 );
-                if radio(ui, chosen == position, &name, true).clicked() {
+                if Row::new(ui.make_persistent_id(("expression", row)), &name)
+                    .show(ui, chosen == position)
+                    == Some(RowEvent::Select)
+                {
                     ask = Some(Ask::Expression(position));
                 }
             }
         });
-    let percent = format!("{:.0}", tab.expression_weight() * 100.0);
-    let label = texts.format(
-        T::ExpressionStrength,
-        &[("percent", percent.clone().into())],
-    );
-    ui.label(plain(label.as_str(), FS_XS, Weight::Regular).color(ink::text()));
-    let width = ui.available_width();
-    let (_, picked) = slider(
-        ui,
-        (&label, &percent),
-        tab.expression_weight(),
-        STRENGTH,
-        width,
-    );
-    picked.map(Ask::Strength).or(ask)
+    strength(ui, tab, texts).or(ask)
+}
+
+fn strength(ui: &mut Ui, tab: &CharactersTab, texts: &Texts) -> Option<Ask> {
+    let chosen = tab.expression();
+    let format = |weight: f64| {
+        texts.format(
+            T::ExpressionStrength,
+            &[("percent", format!("{:.0}", weight * 100.0).into())],
+        )
+    };
+    let weight = f64::from(tab.expression_weight());
+    let Ok(scale) = Scale::try_new(0.0..=1.0, STRENGTH_STEP) else {
+        return None;
+    };
+    let label = format(weight);
+    let slider =
+        Slider::new(ui.make_persistent_id(("strength", chosen)), &label, scale).seek_on_press();
+    match slider.show_phased(ui, weight, |w| format!("{:.0} %", w * 100.0)) {
+        Some(Change::Commit { value, .. }) => Some(Ask::Strength(f32::from_f64(value))),
+        _ => None,
+    }
 }
 
 #[cfg(test)]

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use flieder_egui::i18n::FluentValue;
+use crate::Language;
 
 mod bundle_format;
 pub(crate) use bundle_format::catalogue;
@@ -85,7 +85,8 @@ pub use tags_text::TagsText;
 pub use ui_text::UiText;
 pub use xml_text::XmlText;
 
-use crate::Language;
+mod active;
+pub use active::Texts;
 
 /// A text of the interface, looked up in the Fluent file of the current language.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -138,6 +139,8 @@ pub enum Text {
     AccentGreen,
     /// Blue component of a custom accent.
     AccentBlue,
+    /// Restore the custom colour from the start of the dialog.
+    AccentRestore,
     /// The action and window that show the font licence.
     FontLicence,
     /// The switch of the check for a newer Release at start.
@@ -180,6 +183,10 @@ pub enum Text {
     SearchLabel,
     /// The hint inside the empty search field.
     SearchHint,
+    /// Clear the current search and retain focus.
+    SearchClear,
+    /// Number of matching results.
+    SearchMatches,
     /// Shown while a file is dragged over the window.
     DropHint,
     /// The title of the empty state before an Archive is open.
@@ -216,6 +223,30 @@ pub enum Text {
     StatusBuild,
     /// The Build is unknown.
     StatusBuildUnknown,
+    /// Name of the preview tab list.
+    PreviewArea,
+    /// Divider between the results and preview.
+    ArchiveSplit,
+    /// Divider between the Entity list and the selection.
+    EntitySplit,
+    /// Divider between the model and its loadout.
+    LoadoutSplit,
+    /// Help for commands that need an idle Archive.
+    MenuNeedArchive,
+    /// Help for commands that require an eligible selection.
+    MenuNeedSelection,
+    /// Opens the source details of an XML line.
+    FieldSources,
+    /// Confirms a clipboard command without echoing the data.
+    Copied,
+    /// Names ascending sort order.
+    SortAscending,
+    /// Names descending sort order.
+    SortDescending,
+    /// Accessible name of the workspace.
+    Workspace,
+    /// Tab title with a formatted count.
+    CountedTab,
     /// The preview tab that shows text.
     PreviewTabText,
     /// The preview tab that shows hexadecimal bytes.
@@ -336,54 +367,6 @@ pub enum Text {
 
 const GERMAN: &str = include_str!("../locales/de-DE/p4kx-gui.ftl");
 const BRITISH_ENGLISH: &str = include_str!("../locales/en-GB/p4kx-gui.ftl");
-
-/// The active language for the shared, immutable desktop catalogues.
-#[derive(Debug)]
-pub struct Texts {
-    language: Language,
-}
-
-impl Texts {
-    /// Selects the initial language.
-    #[must_use]
-    pub const fn new(language: Language) -> Self {
-        Self { language }
-    }
-
-    /// Returns the current language.
-    #[must_use]
-    pub const fn language(&self) -> Language {
-        self.language
-    }
-
-    /// Makes `language` current.
-    pub const fn set_language(&mut self, language: Language) {
-        self.language = language;
-    }
-
-    pub(crate) fn shared(&self, key: flieder_egui::design::Message) -> &'static str {
-        match catalogue(self.language) {
-            Ok(messages) => messages.label(key),
-            Err(error) => {
-                log::error!("Invalid language catalogue: {error}");
-                key.resolve(self.language.tag(), None)
-            }
-        }
-    }
-
-    /// Returns `text` without arguments in the current language.
-    #[must_use]
-    pub fn get(&self, text: impl Into<Text>) -> String {
-        self.format(text, &[])
-    }
-
-    /// Returns `text` in the current language with the named `args`; a missing message yields
-    /// its id.
-    #[must_use]
-    pub fn format(&self, text: impl Into<Text>, args: &[(&str, FluentValue<'_>)]) -> String {
-        bundle_format::format_in(self.language, text.into(), args)
-    }
-}
 
 #[cfg(test)]
 mod tests;

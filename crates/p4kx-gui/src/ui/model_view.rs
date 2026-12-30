@@ -15,11 +15,10 @@ use crate::theme::ink;
 use crate::theme::model_metrics::{MODEL_HINT_MIN_WIDTH, MODEL_OVERLAY_GAP, MODEL_VIEW_MIN_HEIGHT};
 use crate::theme::tokens::{FS_XS, Weight};
 use crate::viewer::{Look, Subject, paint_callback};
-use crate::widgets::button::{self, Kind, Size};
-use crate::widgets::rows::focus_inside;
 use crate::widgets::summary::{Fact, FactsStrip};
 use crate::widgets::text::{line, paint_right, plain};
 use crate::{Camera, Language, ModelText, Scene, Texts, Uniforms, format};
+use flieder_egui::preview::Viewport;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct FactsKey {
@@ -139,23 +138,42 @@ pub(super) fn canvas(
     target: Option<[f32; 3]>,
 ) -> Option<Camera> {
     let size = view_size(ui.available_size(), reserve);
-    let sense = Sense::click_and_drag().union(Sense::focusable_noninteractive());
-    let (rect, response) = ui.allocate_exact_size(size, sense);
-    response.widget_info(|| WidgetInfo::labeled(Role::Canvas, true, describe()));
+    let name = describe();
+    let id = ui.make_persistent_id("model-canvas");
+    let bounds = Rect::from_min_size(ui.available_rect_before_wrap().min, size);
+    let view = ui
+        .scope_builder(
+            UiBuilder::new()
+                .max_rect(bounds)
+                .layout(Layout::top_down(Align::Min)),
+            |ui| {
+                ui.shrink_clip_rect(bounds);
+                Viewport::new(id, &name).show(ui, &texts.get(ModelText::Reset), |_| {})
+            },
+        )
+        .inner;
+    let response = view.response;
+    let rect = response.rect;
+    ui.ctx()
+        .accesskit_node_builder(id, |node| node.set_role(Role::Canvas));
     let aspect = rect.width() / rect.height().max(1.0);
     let mut framed = camera.clone();
     if !framed.is_fitted() {
         framed.fit(aspect);
     }
-    let asked = collect(ui, &response);
+    let mut asked = collect(ui, &response);
+    asked.reset |= view.reset;
     viewer_input::apply(&mut framed, &asked, aspect, rect.height());
     let uniforms = framed.uniforms(aspect);
     let pixels = [
         device_pixels(ui, rect.width()),
         device_pixels(ui, rect.height()),
     ];
-    if let Some(subject) = subject(&uniforms, pixels[1]) {
+    if view.visible.is_positive()
+        && let Some(subject) = subject(&uniforms, pixels[1])
+    {
         ui.painter()
+            .with_clip_rect(view.visible)
             .add(paint_callback(rect, subject, uniforms, (pixels, look)));
     }
     if let Some(position) = target {
@@ -163,11 +181,6 @@ pub(super) fn canvas(
     }
     ui.painter()
         .rect_stroke(rect, 0.0, Stroke::new(1.0, ink::rule()), StrokeKind::Inside);
-    focus_inside(ui.painter(), rect, &response);
-    if reset_button(ui, texts, rect, !framed.is_home()) {
-        framed.reset(aspect);
-        ui.ctx().request_repaint();
-    }
     (framed != *camera).then_some(framed)
 }
 
@@ -237,20 +250,6 @@ fn collect(ui: &Ui, response: &Response) -> Moves {
         ui.input_mut(|input| viewer_input::read_keys(input, &mut moves));
     }
     moves
-}
-
-fn reset_button(ui: &mut Ui, texts: &Texts, rect: Rect, enabled: bool) -> bool {
-    let mut clicked = false;
-    ui.scope_builder(
-        UiBuilder::new()
-            .max_rect(rect.shrink(MODEL_OVERLAY_GAP))
-            .layout(Layout::right_to_left(Align::Min)),
-        |ui| {
-            let label = texts.get(ModelText::Reset);
-            clicked = button::button(ui, Kind::Ghost, Size::Compact, &label, enabled).clicked();
-        },
-    );
-    clicked
 }
 
 /// Returns the size of the view in `available` space with `reserve` points of height kept free

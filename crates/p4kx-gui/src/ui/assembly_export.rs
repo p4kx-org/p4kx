@@ -270,37 +270,24 @@ fn materials(ui: &mut Ui, texts: &Texts, setup: &mut AssemblyExportSetup) {
     let package = setup.form() == AssemblyExportForm::Package;
     if !package {
         ui.add_space(SPACE_2);
-        group_label(ui, &texts.get(T::MaterialsHeading));
-        for materials in ASSEMBLY_MATERIALS {
+        let choices = ASSEMBLY_MATERIALS.map(|materials| {
             let label = texts.get(match materials {
                 ModelMaterials::Colours => T::MaterialsColours,
                 ModelMaterials::Textures => T::MaterialsTextures,
             });
-            if toggle::radio(ui, setup.materials() == materials, &label, true).clicked() {
-                setup.set_materials(materials);
-            }
+            (materials, label, true)
+        });
+        if let Some(materials) = toggle::radio(
+            ui,
+            "materials",
+            &texts.get(T::MaterialsHeading),
+            setup.materials(),
+            &choices,
+        ) {
+            setup.set_materials(materials);
         }
     }
-    ui.add_space(SPACE_2);
-    group_label(ui, &texts.get(T::TextureMipHeading));
-    let mips = package || setup.materials() == ModelMaterials::Textures;
-    let labels = MODEL_TEXTURE_MIPS.map(|mip| {
-        texts.format(
-            T::TextureMip,
-            &[("level", mip.into()), ("divisor", (1_u32 << mip).into())],
-        )
-    });
-    let active = MODEL_TEXTURE_MIPS
-        .iter()
-        .position(|mip| *mip == setup.texture_mip());
-    let chosen = ui
-        .add_enabled_ui(mips, |ui| {
-            segments::choice(ui, texts, T::TextureMipHeading, &labels, active)
-        })
-        .inner;
-    if let Some(mip) = chosen.and_then(|at| MODEL_TEXTURE_MIPS.get(at)) {
-        setup.set_texture_mip(*mip);
-    }
+    texture_mip(ui, texts, setup, package);
     ui.add_space(SPACE_2);
     let mut colours = setup.vertex_colours();
     if toggle::checkbox(ui, &mut colours, &texts.get(T::VertexColours)).changed() {
@@ -322,5 +309,28 @@ fn materials(ui: &mut Ui, texts: &Texts, setup: &mut AssemblyExportSetup) {
         {
             setup.blender.system = *sky;
         }
+    }
+}
+
+fn texture_mip(ui: &mut Ui, texts: &Texts, setup: &mut AssemblyExportSetup, package: bool) {
+    ui.add_space(SPACE_2);
+    group_label(ui, &texts.get(T::TextureMipHeading));
+    let mips = package || setup.materials() == ModelMaterials::Textures;
+    let labels = MODEL_TEXTURE_MIPS.map(|mip| {
+        texts.format(
+            T::TextureMip,
+            &[("level", mip.into()), ("divisor", (1_u32 << mip).into())],
+        )
+    });
+    let active = MODEL_TEXTURE_MIPS
+        .iter()
+        .position(|mip| *mip == setup.texture_mip());
+    let chosen = ui
+        .add_enabled_ui(mips, |ui| {
+            segments::choice(ui, texts, T::TextureMipHeading, &labels, active)
+        })
+        .inner;
+    if let Some(mip) = chosen.and_then(|at| MODEL_TEXTURE_MIPS.get(at)) {
+        setup.set_texture_mip(*mip);
     }
 }

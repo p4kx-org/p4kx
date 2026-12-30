@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use egui::{Align, Frame, Label, Layout, Margin, Sense, Ui, Vec2, vec2};
+use egui::{Align, Frame, Label, Layout, Margin, Ui, vec2};
 use flieder_egui::i18n::FluentValue;
 
 use super::dataforge_summary::message;
 use super::extraction;
 use super::filter_text::filter_problem;
 use super::record_results::{self, Laid, Note};
-use super::search::filter_field;
+use super::search::Search;
 use super::wrapped_actions;
 use crate::texts::RecordSearchText;
 use crate::theme::desktop::{SEARCH_WIDTH, SPINNER_INLINE, TOOLBAR_PADDING};
@@ -31,7 +31,9 @@ pub(super) fn show(ui: &mut Ui, model: &mut Model) {
     else {
         return;
     };
+    let top = ui.cursor().top();
     let changed = toolbar(ui, model, &laid);
+    super::panes::remember_height(ui, super::browse_panels::TOOLBAR, top);
     let Some(browser) = model.browser() else {
         return;
     };
@@ -62,7 +64,7 @@ fn toolbar(ui: &mut Ui, model: &mut Model, laid: &Laid) -> Option<String> {
             ui.spacing_mut().item_spacing = vec2(TOOLBAR_PADDING, TOOLBAR_PADDING);
             let mut stacked = false;
             ui.horizontal(|ui| {
-                let label = laid.show_label(ui);
+                let label = model.texts().get(RecordSearchText::Label);
                 let hint = laid.hint();
                 stacked = !extraction::fit_beside(ui, model, SEARCH_WIDTH);
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -72,11 +74,20 @@ fn toolbar(ui: &mut Ui, model: &mut Model, laid: &Laid) -> Option<String> {
                     let Some(browser) = model.browser() else {
                         return;
                     };
-                    progress(ui, model.texts(), browser, laid);
+                    let results = progress(ui, model.texts(), browser, laid);
                     let problem = filter_problem(model.texts(), browser.record_search_text());
                     ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                         laid.edit(browser.record_search_text(), |text| {
-                            if filter_field(ui, text, (&hint, label.id), problem.as_deref()) {
+                            if Search::new(
+                                "record-filter",
+                                model.texts(),
+                                &label,
+                                &hint,
+                                results.text(),
+                            )
+                            .show(ui, text, problem.as_deref())
+                            .changed()
+                            {
                                 changed = Some(text.clone());
                             }
                         });
@@ -92,7 +103,12 @@ fn toolbar(ui: &mut Ui, model: &mut Model, laid: &Laid) -> Option<String> {
     hairline_below(ui, toolbar.response.rect);
     changed
 }
-fn progress(ui: &mut Ui, texts: &Texts, browser: &Browser, laid: &Laid) {
+fn progress(
+    ui: &Ui,
+    texts: &Texts,
+    browser: &Browser,
+    laid: &Laid,
+) -> std::sync::Arc<egui::Galley> {
     let searching = browser.is_searching_records();
     let matches = browser.record_matches();
     let note = if searching {
@@ -100,7 +116,7 @@ fn progress(ui: &mut Ui, texts: &Texts, browser: &Browser, laid: &Laid) {
     } else {
         Note::Count
     };
-    let galley = laid.note(ui, note, || match (searching, matches) {
+    laid.note(ui, note, || match (searching, matches) {
         (true, _) => (texts.get(Text::StatusSearching), ink::accent()),
         (false, Some(matches)) => {
             let count = u64::try_from(matches.len()).unwrap_or(u64::MAX);
@@ -114,13 +130,7 @@ fn progress(ui: &mut Ui, texts: &Texts, browser: &Browser, laid: &Laid) {
             (text, ink::muted())
         }
         (false, None) => (String::new(), ink::muted()),
-    });
-    ui.add(Label::new(galley).selectable(false));
-    if searching {
-        spinner(ui, SPINNER_INLINE);
-    } else {
-        ui.allocate_exact_size(Vec2::ZERO, Sense::hover());
-    }
+    })
 }
 
 fn body(

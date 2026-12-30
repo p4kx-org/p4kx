@@ -3,6 +3,7 @@
 
 use std::collections::HashSet;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use p4kx_assembly::{EntityCatalogue, EntityKind, EntitySummary};
 use p4kx_export::VariantGroups;
@@ -95,6 +96,7 @@ pub struct EntityList {
     catalogue: Arc<EntityCatalogue>,
     fold: Fold,
     rows: Vec<Row>,
+    revision: u64,
     matched: usize,
     counts: [usize; 3],
     filter: EntityFilter,
@@ -116,6 +118,7 @@ impl EntityList {
             fold: Fold::new(&catalogue, None),
             catalogue,
             rows: Vec::new(),
+            revision: 0,
             matched: 0,
             counts,
             filter: EntityFilter::All,
@@ -141,7 +144,17 @@ impl EntityList {
         self.rebuild();
     }
 
+    pub(crate) const fn revision(&self) -> u64 {
+        self.revision
+    }
+
+    pub(crate) fn visible(&self) -> impl Iterator<Item = (u32, EntityRole)> + '_ {
+        self.rows.iter().map(|row| (row.entry, row.role))
+    }
+
     fn rebuild(&mut self) {
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        self.revision = NEXT.fetch_add(1, Ordering::Relaxed);
         let mut rows = Vec::new();
         let mut matched = 0;
         for position in 0..self.catalogue.entries().len() {

@@ -9,17 +9,14 @@ use flieder_egui::i18n::FluentValue;
 use super::assembly_export_outcome::failed;
 use super::extraction_outcome::decorate;
 use super::record_export_outcome::outcome_window;
-use crate::theme::desktop::{MODAL_WIDTH, SPINNER_INLINE};
+use super::task::Status;
+use crate::theme::desktop::MODAL_WIDTH;
 use crate::theme::ink;
-use crate::theme::tokens::SPACE_3;
-use crate::widgets::button::Kind;
 use crate::widgets::frames::{self, Tone};
-use crate::widgets::indicator;
 use crate::widgets::placement;
 use crate::{
     AssemblyExportForm, AssemblyExportText as A, CharacterExport, CharacterExportStatus,
-    CharacterExportSummary, CharacterText as T, ExtractionText, Model, ModelExportText, Text,
-    Texts, format,
+    CharacterExportSummary, CharacterText as T, Model, ModelExportText, Text, Texts, format,
 };
 
 const REFRESH: Duration = Duration::from_millis(100);
@@ -96,7 +93,7 @@ fn running_window(ui: &Ui, texts: &Texts, (run, written): (&CharacterExport, u64
             } else {
                 Progress::Bytes(written)
             };
-            cancel = running(ui, texts, progress, cancelling);
+            cancel = running(texts, progress).window(ui, texts, &title, cancelling);
         });
     decorate(ui, shown, Tone::Normal);
     ui.ctx().request_repaint_after(REFRESH);
@@ -110,7 +107,7 @@ enum Progress<'a> {
     Package(&'a str),
 }
 
-fn running(ui: &mut Ui, texts: &Texts, progress: Progress<'_>, cancelling: bool) -> bool {
+fn running(texts: &Texts, progress: Progress<'_>) -> Status {
     let text = match progress {
         Progress::Bytes(written) => {
             let size = format::size(written, texts.language());
@@ -120,21 +117,7 @@ fn running(ui: &mut Ui, texts: &Texts, progress: Progress<'_>, cancelling: bool)
             texts.format(A::WritingPackage, &[("name", name.to_owned().into())])
         }
     };
-    ui.horizontal(|ui| {
-        indicator::spinner(ui, SPINNER_INLINE);
-        ui.label(text);
-    });
-    ui.add_space(SPACE_3);
-    frames::foot_rule(ui);
-    if cancelling {
-        ui.horizontal(|ui| {
-            indicator::spinner(ui, SPINNER_INLINE);
-            ui.label(texts.get(ExtractionText::Cancelling));
-        });
-        false
-    } else {
-        frames::foot_action(ui, &texts.get(ExtractionText::Cancel), Kind::Ghost)
-    }
+    Status::waiting(text)
 }
 
 /// Returns what the file or the package holds, as a line.

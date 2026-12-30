@@ -31,6 +31,8 @@ pub enum RecordExportText {
     FormFlatCsv,
     /// The same with the exact values.
     FormFlatCsvRaw,
+    /// A CSV file following RFC 4180.
+    FormFlatCsvStrict,
     /// One NDJSON file with an object per value; takes `name`.
     FormFlatNdjson,
     /// The choice to write the tag path next to every tag Reference; offered for the forms that
@@ -82,7 +84,7 @@ pub enum RecordExportText {
 
 impl RecordExportText {
     /// Every text, for checks of the Fluent files.
-    pub const ALL: [Self; 36] = [
+    pub const ALL: [Self; 37] = [
         Self::Menu,
         Self::Action,
         Self::SetupTitle,
@@ -96,6 +98,7 @@ impl RecordExportText {
         Self::FormNdjson,
         Self::FormFlatCsv,
         Self::FormFlatCsvRaw,
+        Self::FormFlatCsvStrict,
         Self::FormFlatNdjson,
         Self::Tags,
         Self::Start,
@@ -137,6 +140,7 @@ impl RecordExportText {
             Self::FormJson => "record-export-form-json",
             Self::FormNdjson => "record-export-form-ndjson",
             Self::FormFlatCsv => "record-export-form-flat-csv",
+            Self::FormFlatCsvStrict => "record-export-form-flat-csv-strict",
             Self::FormFlatCsvRaw => "record-export-form-flat-csv-raw",
             Self::FormFlatNdjson => "record-export-form-flat-ndjson",
             Self::Tags => "record-export-tags",
