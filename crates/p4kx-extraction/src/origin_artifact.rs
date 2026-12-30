@@ -197,3 +197,45 @@ impl<W: Write> Write for OriginDigestWriter<W> {
         self.writer.flush()
     }
 }
+
+#[cfg(all(test, windows))]
+mod tests {
+    use std::ffi::OsString;
+    use std::io;
+    use std::os::windows::ffi::OsStringExt as _;
+
+    use super::OriginArtifactName;
+
+    #[test]
+    fn unpaired_surrogates_keep_distinct_native_basenames() -> io::Result<()> {
+        let high = [u16::from(b'x'), 0xD800];
+        let low = [u16::from(b'x'), 0xDC00];
+        assert_eq!(
+            String::from_utf16_lossy(&high),
+            String::from_utf16_lossy(&low)
+        );
+
+        for units in [high, low] {
+            let name = OsString::from_wide(&units);
+            let encoded = serde_json::to_value(OriginArtifactName::from_basename(&name)?)?;
+            assert_eq!(
+                encoded,
+                serde_json::json!({"encoding": "windowsUtf16", "value": units})
+            );
+            assert_eq!(OriginArtifactName::decode_basename(encoded)?, name);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn valid_surrogate_pairs_use_portable_utf8_basenames() -> io::Result<()> {
+        let name = OsString::from_wide(&[0xD800, 0xDC00]);
+        let encoded = serde_json::to_value(OriginArtifactName::from_basename(&name)?)?;
+        assert_eq!(
+            encoded,
+            serde_json::json!({"encoding": "utf8", "value": "\u{10000}"})
+        );
+        assert_eq!(OriginArtifactName::decode_basename(encoded)?, name);
+        Ok(())
+    }
+}
