@@ -230,12 +230,12 @@ def test_resolve_file_refuses_a_junction_that_leaves_the_folder(tmp_path: Path) 
     outside = tmp_path / "outside"
     outside.mkdir()
     (outside / "m0001.glb").touch()
+    command = (
+        "New-Item -ItemType Junction -Path meshes "
+        "-Target (Resolve-Path -LiteralPath ../outside).Path -ErrorAction Stop | Out-Null"
+    )
     subprocess.run(
-        [
-            "pwsh", "-NoProfile", "-NonInteractive", "-Command",
-            "New-Item -ItemType Junction -Path meshes "
-            "-Target (Resolve-Path -LiteralPath ../outside).Path -ErrorAction Stop | Out-Null",
-        ],
+        ["pwsh", "-NoProfile", "-NonInteractive", "-Command", command],
         cwd=root,
         check=True,
     )
