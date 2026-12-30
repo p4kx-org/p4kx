@@ -97,7 +97,7 @@ pub(super) fn show(ui: &mut Ui, grid: &Grid<'_>) -> Option<usize> {
             Width::Rest => {
                 let title = caps(label, TABLE_HEAD_SIZE, Weight::Bold, TABLE_HEAD_TRACKING);
                 let text = line(ui, title, f32::INFINITY).size().x.ceil();
-                (text + 2.0 * CELL_PADDING_X).max(SOUND_COLUMN_MIN)
+                2.0f32.mul_add(CELL_PADDING_X, text).max(SOUND_COLUMN_MIN)
             }
         })
         .sum();

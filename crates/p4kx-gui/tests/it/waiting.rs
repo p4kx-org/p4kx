@@ -89,12 +89,16 @@ pub(crate) fn wait_polling_described<T>(
 
 pub(crate) fn click_entry(harness: &mut Harness<'_, Model>, name: &str) {
     // Reveal the outer workspace before targeting a virtualised Archive row.
-    if harness.query_by_label(name).is_none() {
-        harness
-            .get_by_role_and_label(Role::Button, "Name")
-            .scroll_to_me();
+    let work = p4kx_gui::ui::regions(&harness.ctx).work;
+    let header = harness.query_by_role_and_label(Role::Button, "Name");
+    if let Some((header, work)) = header.zip(work)
+        && header.rect().bottom() > work.bottom()
+    {
+        header.scroll_to_me();
         harness.run_quiet();
     }
+    harness.get_by_label(name).scroll_to_me();
+    harness.run_steps(4);
     reveal(harness, name);
     harness.get_by_label(name).click();
 }
