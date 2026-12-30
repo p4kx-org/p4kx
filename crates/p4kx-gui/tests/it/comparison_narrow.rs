@@ -4,7 +4,7 @@
 use super::{State, TestResult, compared, pair};
 use crate::waiting::RunQuiet;
 use egui_kittest::Harness;
-use egui_kittest::kittest::Queryable;
+use egui_kittest::kittest::{NodeT, Queryable};
 use p4kx_gui::{Language, ui};
 use p4kx_settings::{Accent, Appearance};
 
@@ -43,7 +43,7 @@ fn round_trip(harness: &mut Harness<'_, State>, language: Language) -> TestResul
         ),
     };
     assert!(
-        harness.query_by_label(details).is_none(),
+        harness.get_by_label(details).accesskit_node().is_disabled(),
         "no empty details"
     );
     activate(harness, directories)?;
@@ -70,7 +70,7 @@ fn round_trip(harness: &mut Harness<'_, State>, language: Language) -> TestResul
         "selected change retained"
     );
     assert!(
-        harness.query_by_label(details).is_some(),
+        !harness.get_by_label(details).accesskit_node().is_disabled(),
         "details can be reopened"
     );
     Ok(())

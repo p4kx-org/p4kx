@@ -246,10 +246,6 @@ pub enum Text {
     SortDescending,
     /// Accessible name of the workspace.
     Workspace,
-    /// Opens the selected item's inspector.
-    ShowDetails,
-    /// Returns to the list in the same workspace.
-    BackToList,
     /// Tab title with a formatted count.
     CountedTab,
     /// Reason the Record text menu is unavailable.

@@ -11,91 +11,54 @@ use crate::{
     QueryText, SoundsText, TagsText, Text, UiText, WorkTab,
 };
 use egui::{Frame, Margin, Ui};
-use flieder_egui::design::{Viewport, metrics};
+use flieder_egui::design::metrics;
+use flieder_egui::icons::Icon;
 use flieder_egui::workspace;
 
-const WORK_TABS: [(WorkTab, Text); 10] = [
+const WORK_TABS: [(WorkTab, Text, Icon); 10] = [
     (
         WorkTab::Archive,
         Text::Comparison(ComparisonText::TabArchive),
+        Icon::Browse,
     ),
     (
         WorkTab::Comparison,
         Text::Comparison(ComparisonText::TabComparison),
+        Icon::Compare,
     ),
-    (WorkTab::Query, Text::Query(QueryText::Tab)),
+    (WorkTab::Query, Text::Query(QueryText::Tab), Icon::Query),
     (
         WorkTab::Localization,
         Text::Localization(LocalizationText::Tab),
+        Icon::Language,
     ),
-    (WorkTab::Tags, Text::Tags(TagsText::Tab)),
-    (WorkTab::Search, Text::ContentSearch(ContentSearchText::Tab)),
-    (WorkTab::Entities, Text::Entity(EntityText::Tab)),
-    (WorkTab::Sounds, Text::Sounds(SoundsText::Tab)),
-    (WorkTab::Characters, Text::Character(CharacterText::Tab)),
-    (WorkTab::Ui, Text::Ui(UiText::Tab)),
+    (WorkTab::Tags, Text::Tags(TagsText::Tab), Icon::Tags),
+    (
+        WorkTab::Search,
+        Text::ContentSearch(ContentSearchText::Tab),
+        Icon::Search,
+    ),
+    (
+        WorkTab::Entities,
+        Text::Entity(EntityText::Tab),
+        Icon::Object,
+    ),
+    (WorkTab::Sounds, Text::Sounds(SoundsText::Tab), Icon::Sound),
+    (
+        WorkTab::Characters,
+        Text::Character(CharacterText::Tab),
+        Icon::Person,
+    ),
+    (WorkTab::Ui, Text::Ui(UiText::Tab), Icon::NewWindow),
 ];
 
-pub(super) fn labels(model: &Model) -> Vec<(WorkTab, String)> {
+pub(super) fn labels(model: &Model) -> Vec<(WorkTab, String, Icon)> {
     let file = model.is_dataforge_file();
     WORK_TABS
         .into_iter()
-        .filter(|(tab, _)| !(file && tab.needs_entries()))
-        .map(|(tab, text)| (tab, model.texts().get(text)))
+        .filter(|(tab, ..)| !(file && tab.needs_entries()))
+        .map(|(tab, text, icon)| (tab, model.texts().get(text), icon))
         .collect()
-}
-
-pub(super) fn header(ui: &mut Ui, model: &mut Model, tabs: &Tabs<'_, WorkTab>) {
-    if !ink::branded() || ui.available_width() <= 0.0 {
-        return;
-    }
-    let build = model
-        .browser()
-        .filter(|_| !model.is_dataforge_file())
-        .map(|browser| {
-            super::status::build_label(model.texts(), browser.archive_index().build_of_archive())
-        });
-    let reserved = build.as_ref().map_or(0.0, |text| {
-        ui.painter()
-            .layout_no_wrap(
-                text.clone(),
-                egui::TextStyle::Body.resolve(ui.style()),
-                ink::muted(),
-            )
-            .size()
-            .x
-            + ui.spacing().item_spacing.x
-    });
-    let width = ui.available_width() - reserved;
-    if width < 0.0 {
-        return;
-    }
-    if matches!(
-        Viewport::from_width(width),
-        Viewport::Expanded | Viewport::Large | Viewport::Wide
-    ) {
-        inline(ui, model, width, tabs);
-    }
-    if let Some(text) = build {
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            ui.label(egui::RichText::new(text).color(ink::muted()));
-        });
-        super::regions::record(ui.ctx(), |regions| regions.header_build = true);
-    }
-}
-
-fn inline(ui: &mut Ui, model: &mut Model, width: f32, tabs: &Tabs<'_, WorkTab>) {
-    let selected = model.work_tab();
-    let needed = tabs.width(ui, selected);
-    if needed <= width {
-        let row = ui.allocate_ui(egui::vec2(needed, ui.available_height()), |ui| {
-            tabs.workspace(ui, selected)
-        });
-        super::regions::record(ui.ctx(), |regions| regions.tabs = Some(row.response.rect));
-        if let Some(tab) = row.inner {
-            model.set_work_tab(tab);
-        }
-    }
 }
 
 pub(super) fn show(ui: &mut Ui, model: &mut Model, tabs: &Tabs<'_, WorkTab>) {
@@ -130,11 +93,15 @@ pub(super) fn content<R>(
     minimum: f32,
     draw: impl FnOnce(&mut Ui, &mut Model) -> R,
 ) -> R {
-    let gap = f32::from(metrics::WORKSPACE_GAP);
-    let text = ui.text_style_height(&egui::TextStyle::Body)
-        * f32::from(metrics::WORKSPACE_TITLE + metrics::SUPPORT)
-        / f32::from(metrics::BODY);
-    let extra = gap.mul_add(2.0, text) + ui.spacing().item_spacing.y;
+    let Some((_, key, _)) = WORK_TABS.iter().find(|(tab, ..)| *tab == model.work_tab()) else {
+        return frames::inset().show(ui, |ui| draw(ui, model)).inner;
+    };
+    if !ink::branded() || super::details::narrow(ui) {
+        return frames::inset().show(ui, |ui| draw(ui, model)).inner;
+    }
+    let category = model.texts().get(Text::Workspace);
+    let name = model.texts().get(*key);
+    let size = workspace::measure_headline(ui, &category, &name, &[]);
     let protected = match model.work_tab() {
         WorkTab::Archive | WorkTab::Comparison => WORK_MIN_HEIGHT + BROWSE_LIST_MIN_HEIGHT,
         WorkTab::Sounds => {
@@ -142,18 +109,13 @@ pub(super) fn content<R>(
         }
         _ => WORK_MIN_HEIGHT,
     };
-    let fits = ui.clip_rect().height() >= minimum.max(protected) + extra;
-    if !ink::branded()
-        || super::details::narrow(ui)
-        || (!fits && ui.available_width() <= f32::from(metrics::WORKSPACE_LIMIT))
-    {
+    let fits = ui.clip_rect().height() >= minimum.max(protected) + size.height;
+    if !fits && ui.available_width() <= f32::from(metrics::WORKSPACE_LIMIT) {
         return frames::inset().show(ui, |ui| draw(ui, model)).inner;
     }
     workspace::body(ui, |ui| {
-        if fits && let Some((_, key)) = WORK_TABS.iter().find(|(tab, _)| *tab == model.work_tab()) {
-            let category = model.texts().get(Text::Workspace);
-            let name = model.texts().get(*key);
-            workspace::headline(ui, &category, &name, 0.0, |_| {});
+        if fits {
+            workspace::headline(ui, &category, &name, size.reserved, |_| {});
         }
         draw(ui, model)
     })

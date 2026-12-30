@@ -28,6 +28,10 @@ TITLE = "P4KX · Kurzanleitung / Quick guide"
 BODY = "NotoSans"
 STRONG = "NotoSans-SemiBold"
 LEADING = 18
+PARAGRAPH_GAP = 5
+TITLE_AFTER = 14
+SECTION_BEFORE = 20
+SECTION_AFTER = 12
 
 
 def artwork(canvas, name, x, y, width):
@@ -61,10 +65,11 @@ class Page:
     def __init__(self, canvas, screen):
         self.canvas = canvas
         self.tags = []
+        self.gap = 0
         self.y = HEIGHT - MARGIN
         self.paper, self.text, self.accent, self.muted, self.rule = (
-            ("#10181E", "#F7F9FC", "#CEB7FF", "#C0CDD8", "#B2EC5E")
-            if screen else ("#FFFFFF", "#19222D", "#502983", "#4E5E6D", "#40216D")
+            ("#10181E", "#F7F9FC", "#BD75FF", "#C0CDD8", "#B2EC5E")
+            if screen else ("#FFFFFF", "#19222D", "#6720B0", "#4E5E6D", "#40216D")
         )
         self.variant = "dark" if screen else "light"
 
@@ -72,13 +77,17 @@ class Page:
         self.canvas.addLiteral(f"/{role} <</MCID {len(self.tags)}>> BDC")
         self.tags.append((role, alternative))
 
-    def label(self, text, x, size, colour, font=BODY, right=False):
+    def label(self, text, x, size, colour, font=BODY, right=False, block=None):
         self.canvas.setFillColor(HexColor(colour))
         self.canvas.setFont(font, size)
+        baseline = self.y
+        if block is not None:
+            ascent, descent = pdfmetrics.getAscentDescent(font, size)
+            baseline -= (block + ascent + descent) / 2
         if right:
-            self.canvas.drawRightString(x, self.y, text)
+            self.canvas.drawRightString(x, baseline, text)
         else:
-            self.canvas.drawString(x, self.y, text)
+            self.canvas.drawString(x, baseline, text)
 
     def header(self, german):
         canvas = self.canvas
@@ -95,7 +104,7 @@ class Page:
         self.label("30. Dezember 2026" if german else "30 December 2026",
                    RIGHT, 12, self.muted, right=True)
         canvas.addLiteral("EMC")
-        self.y -= 70
+        self.y -= 48
 
     def paragraph(self, text):
         if text.startswith("#"):
@@ -105,22 +114,24 @@ class Page:
             if pdfmetrics.stringWidth(heading, STRONG, size) > RIGHT - MARGIN:
                 raise ValueError(heading)
             self.begin("H1" if main else "H2")
-            if not main:
-                self.y -= 14
-            self.label(heading, MARGIN, size, self.text if main else self.accent, STRONG)
-            self.y -= 30 if main else 25
+            block = 36 if main else 24
+            self.y -= 0 if main else SECTION_BEFORE
+            self.label(heading, MARGIN, size, self.accent, STRONG, block=block)
+            self.y -= block
+            self.gap = TITLE_AFTER if main else SECTION_AFTER
         else:
             self.begin("P")
+            self.y -= self.gap
             number = re.match(r"\d+\.\s+", text)
             x = MARGIN
             if number:
-                self.label(number[0].strip(), x, 12, self.accent, STRONG)
+                self.label(number[0].strip(), x, 12, self.accent, STRONG, block=LEADING)
                 text = text[number.end():]
                 x += 24
             for line in lines(text, RIGHT - x):
-                self.label(line, x, 12, self.text)
+                self.label(line, x, 12, self.text, block=LEADING)
                 self.y -= LEADING
-            self.y -= 5
+            self.gap = PARAGRAPH_GAP
         self.canvas.addLiteral("EMC")
 
     def footer(self, german):
@@ -133,7 +144,7 @@ class Page:
         self.begin("P")
         guide = "Kurzanleitung" if german else "Quick guide"
         folio = "Seite 1 / 2" if german else "Page 2 / 2"
-        self.label(f"P4KX · {guide} · Rev. 1", MARGIN + 116, 10, self.muted)
+        self.label(f"P4KX · {guide} · Rev. 2", MARGIN + 116, 10, self.muted)
         self.label(folio, RIGHT, 10, self.muted, right=True)
         self.canvas.addLiteral("EMC")
         self.canvas.showPage()

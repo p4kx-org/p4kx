@@ -179,7 +179,8 @@ fn body(ui: &mut Ui, model: &mut Model) {
 
 fn ready(ui: &mut Ui, model: &mut Model) {
     if route::narrow(ui) {
-        route::show(
+        let top = ui.next_widget_position();
+        let opened = route::show(
             ui,
             model,
             "entities",
@@ -189,6 +190,13 @@ fn ready(ui: &mut Ui, model: &mut Model) {
                 Pane::Inspector => details(ui, model),
             },
         );
+        if opened {
+            // Reserve the first visible part of the assembly below the return action.
+            ui.scroll_to_rect(
+                egui::Rect::from_min_size(top, egui::Vec2::ZERO),
+                Some(Align::Min),
+            );
+        }
         return;
     }
     let width = ui.available_width();

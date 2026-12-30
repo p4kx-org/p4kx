@@ -2,11 +2,12 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use egui::{AsIdSalt, Id, Ui};
+use flieder_egui::icons::Icon;
 use flieder_egui::navigation::{Bar, Event, Item};
 
 /// Localised navigation shared by measurement and the selected presentation.
 pub(crate) struct Tabs<'a, K> {
-    id: Id,
+    pub(crate) id: Id,
     pub(crate) name: String,
     items: Vec<Item<'a, K>>,
 }
@@ -20,7 +21,15 @@ impl<'a, K: Copy + Eq + AsIdSalt> Tabs<'a, K> {
         Self { id, name, items }
     }
 
-    fn bar(&self) -> Bar<'_, K> {
+    pub(crate) fn with_icons(id: Id, name: String, labels: &'a [(K, String, Icon)]) -> Self {
+        let items = labels
+            .iter()
+            .map(|(key, label, icon)| Item::tab(*key, label).icon(*icon))
+            .collect();
+        Self { id, name, items }
+    }
+
+    pub(crate) fn bar(&self) -> Bar<'_, K> {
         Bar::new(self.id, &self.name, &self.items)
     }
 

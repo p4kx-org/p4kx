@@ -14,12 +14,21 @@ use super::markdown::{Crate, Licence};
 const LEFT_OUT: [&str; 4] = ["dasp_sample", "difflib", "enum-map", "enum-map-derive"];
 
 /// Dependencies cited by published registry version.
-const REGISTRY_SOURCES: [&str; 5] = [
+const REGISTRY_SOURCES: [&str; 14] = [
+    "data-url",
     "flieder-design",
     "flieder-egui",
     "flieder-i18n",
+    "float-cmp",
     "glam",
+    "imagesize",
+    "pico-args",
+    "resvg",
+    "rgb",
     "rspirv",
+    "simplecss",
+    "svgtypes",
+    "usvg",
 ];
 
 /// Returns the licence texts with the crates that use them, in `cargo about` order, without the

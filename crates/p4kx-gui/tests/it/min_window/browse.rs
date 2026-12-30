@@ -87,8 +87,7 @@ fn check_return(harness: &mut Harness<'_, Model>, language: p4kx_gui::Language) 
         "visible return action at {:?}",
         button.rect()
     );
-    button.focus();
-    harness.run_steps(1);
+    assert!(button.is_focused(), "focus reaches the return action");
     harness.key_press(egui::Key::Enter);
     harness.run_quiet();
     let regions = ui::regions(&harness.ctx);
@@ -105,11 +104,41 @@ fn check_return(harness: &mut Harness<'_, Model>, language: p4kx_gui::Language) 
             .is_some(),
         "open the retained selection"
     );
-    crate::waiting::click_entry(harness, "gun.cgf");
+    check_entry_focus(harness, &regions)?;
+    harness.key_press(egui::Key::Enter);
     harness.run_quiet();
     assert!(
         ui::regions(&harness.ctx).preview.is_some(),
         "reopen details"
+    );
+    Ok(())
+}
+
+fn check_entry_focus(harness: &Harness<'_, Model>, regions: &ui::Regions) -> TestResult {
+    let opener = harness.get_by_label("gun.cgf");
+    let focus = harness
+        .ctx
+        .memory(egui::Memory::focused)
+        .and_then(|id| {
+            harness.ctx.viewport(|view| {
+                view.prev_pass
+                    .widgets
+                    .get(id)
+                    .map(|widget| widget.interact_rect)
+            })
+        })
+        .ok_or("no focused Entry cell")?;
+    assert!(
+        focus.contains(opener.rect().center()),
+        "focus {focus:?} misses {:?}",
+        opener.rect()
+    );
+    assert!(
+        regions
+            .work
+            .ok_or("work area")?
+            .contains(opener.rect().center()),
+        "visible Entry after return"
     );
     Ok(())
 }

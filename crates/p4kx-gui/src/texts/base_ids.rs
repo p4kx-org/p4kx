@@ -6,7 +6,7 @@ use crate::Language;
 
 impl Text {
     /// Every text outside the Extraction windows.
-    pub(super) const BASE: [Self; 102] = [
+    pub(super) const BASE: [Self; 100] = [
         Self::AppTitle,
         Self::MenuArchive,
         Self::ActionOpen,
@@ -85,8 +85,6 @@ impl Text {
         Self::SortAscending,
         Self::SortDescending,
         Self::Workspace,
-        Self::ShowDetails,
-        Self::BackToList,
         Self::CountedTab,
         Self::MenuNeedLanguages,
         Self::MenuBusy,

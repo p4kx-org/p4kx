@@ -656,7 +656,8 @@
   "workTabs": {
     "dsClass": "tab-nav / tab",
     "tabs": ["archive", "comparison", "query", "localization", "tags", "search", "entities", "sounds", "characters", "ui"],
-    "position": "in the Flieder header when the measured tabs and status fit, otherwise in a separate row with protected insets",
+    "icons": ["Browse", "Compare", "Query", "Language", "Tags", "Search", "Object", "Sound", "Person", "NewWindow"],
+    "position": "in the measured Flieder header or in a separate row with protected insets",
     "paddingTop": 12,
     "metrics": "tabBar"
   },

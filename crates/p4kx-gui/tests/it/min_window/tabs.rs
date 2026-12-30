@@ -3,13 +3,17 @@
 
 //! One layout test per work tab.
 
+use std::collections::HashSet;
+
+use egui::Shape;
 use egui::accesskit::Role;
+use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 use flieder_egui::Density;
 use p4kx_gui::theme::window_metrics::{
     SIDEBAR_RAIL_WIDTH, WORK_MIN_HEIGHT, WORK_MIN_WIDTH, WRAPPED_ACTIONS_HEIGHT,
 };
-use p4kx_gui::{Language, WorkTab, ui};
+use p4kx_gui::{Language, Model, WorkTab, ui};
 use p4kx_settings::{Accent, Appearance};
 
 use super::{MIN, every_size, opened, renderer};
@@ -78,7 +82,7 @@ fn a_wrapped_german_toolbar_reserves_its_second_row_only_while_it_wraps() -> Tes
         return Ok(());
     };
     let (_dir, mut harness) = opened(WorkTab::Archive, Language::German, MIN, renderer)?;
-    let height = |harness: &egui_kittest::Harness<'_, p4kx_gui::Model>| {
+    let height = |harness: &Harness<'_, Model>| {
         ui::regions(&harness.ctx)
             .work_room
             .map(|room| room.height())
@@ -211,6 +215,7 @@ fn the_wide_header_keeps_the_build_and_navigation_together() -> TestResult {
             "inline navigation {tabs:?}"
         );
         assert!(regions.header_build, "build in header");
+        check_icons(&harness, language)?;
         let body = regions.list.ok_or("list")?;
         assert!(
             body.width() <= f32::from(flieder_egui::design::metrics::WORKSPACE_LIMIT),
@@ -229,5 +234,41 @@ fn the_wide_header_keeps_the_build_and_navigation_together() -> TestResult {
             "second row"
         );
     }
+    Ok(())
+}
+
+fn check_icons(harness: &Harness<'_, Model>, language: Language) -> TestResult {
+    let list = harness.get_by_role_and_label(
+        Role::TabList,
+        match language {
+            Language::German => "Arbeitsbereich",
+            Language::BritishEnglish => "Workspace",
+        },
+    );
+    let mut icons = HashSet::new();
+    for tab in list.query_all_by_role(Role::Tab) {
+        let face = tab.rect().intersect(list.rect());
+        let texture = harness.output().shapes.iter().find_map(|clip| {
+            if let Shape::Rect(frame) = &clip.shape
+                && face.contains_rect(frame.rect)
+                && let Some(brush) = &frame.brush
+            {
+                Some(brush.fill_texture_id)
+            } else {
+                None
+            }
+        });
+        assert!(
+            icons.insert(texture.ok_or("missing workspace icon")?),
+            "distinct task symbols"
+        );
+    }
+    assert_eq!(icons.len(), 10, "all workspaces");
+    let menu = harness.get_by_role(Role::MenuBar);
+    assert!(
+        menu.query_by_role(Role::ScrollView).is_none(),
+        "full width menu"
+    );
+
     Ok(())
 }

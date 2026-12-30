@@ -73,6 +73,7 @@ mod field_rows;
 mod filter_text;
 mod folder_conversion_outcome;
 mod game_running;
+mod header;
 mod hex_view;
 mod image_preview;
 mod indexed;
@@ -221,20 +222,12 @@ pub(crate) fn show_with_output_target(
     shortcuts::handle(ui, model);
     record_preview::handle_shortcuts(ui, model);
     let labels = work_tabs::labels(model);
-    let tabs = Tabs::new(
+    let tabs = Tabs::with_icons(
         egui::Id::unique("work-tabs"),
         model.texts().get(Text::Workspace),
         &labels,
     );
-    let header = Panel::top("menu")
-        .frame(frames::header())
-        .show_separator_line(false)
-        .exact_size(menu::height(ui))
-        .show(ui, |ui| menu::show(ui, model, &mut requests, &tabs));
-    frames::header_rule(ui, header.response.rect);
-    regions::record(ui.ctx(), |regions| {
-        regions.header = Some(header.response.rect);
-    });
+    menu::show(ui, model, &mut requests, &tabs);
     game_running::show(ui, model);
     channel_discovery::show(ui, model);
     archive_change::show(ui, model);
