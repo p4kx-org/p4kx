@@ -54,7 +54,7 @@ fn the_menu_of_a_german_window_is_german() -> TestResult {
     for entry in ["Nur Schlüssel", "Englisch", "Deutsch"] {
         assert!(
             harness
-                .query_by_role_and_label(Role::RadioButton, entry)
+                .query_by_role_and_label(Role::MenuItemRadio, entry)
                 .is_some(),
             "{entry}"
         );
@@ -113,7 +113,7 @@ fn a_stored_language_the_archive_lacks_shows_the_keys_alone() -> TestResult {
     harness.run_steps(2);
     let selected = |harness: &Harness<'_, Model>, entry: &str| {
         harness
-            .get_by_role_and_label(Role::RadioButton, entry)
+            .get_by_role_and_label(Role::MenuItemRadio, entry)
             .accesskit_node()
             .toggled()
             == Some(Toggled::True)
@@ -143,7 +143,7 @@ fn keys_only_chosen_stays_selected_and_needs_no_note() -> TestResult {
 
     assert_eq!(
         harness
-            .get_by_role_and_label(Role::RadioButton, "Keys only")
+            .get_by_role_and_label(Role::MenuItemRadio, "Keys only")
             .accesskit_node()
             .toggled(),
         Some(Toggled::True)
@@ -158,7 +158,7 @@ fn a_menu_without_languages_is_reported_as_disabled() -> TestResult {
 
     assert!(
         harness
-            .get_by_role_and_label(Role::Button, "Record texts")
+            .get_by_role_and_label(Role::MenuItem, "Record texts")
             .accesskit_node()
             .is_disabled(),
         "assistive technology hears a disabled menu"

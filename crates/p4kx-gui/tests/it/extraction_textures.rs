@@ -79,7 +79,13 @@ fn extract_shown(harness: &mut Harness<'_, Model>, clicks: &[&str]) -> TestResul
     harness.get_by_label("Existing folder").click();
     settle(harness);
     for label in clicks {
-        harness.get_by_label(label).click();
+        use egui::accesskit::Role;
+        let role = if *label == "Mip level" {
+            Role::RadioButton
+        } else {
+            Role::CheckBox
+        };
+        harness.get_by_role_and_label(role, label).click();
         settle(harness);
     }
     harness.get_by_label("Extract").click();

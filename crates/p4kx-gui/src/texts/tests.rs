@@ -42,6 +42,7 @@ fn sample_args() -> Vec<(&'static str, FluentValue<'static>)> {
         ("settings", "bad, =2".into()),
         ("count", 3.into()),
         ("number", "3".into()),
+        ("side", "Old Archive".into()),
         ("tracks", 3.into()),
         ("hidden", "1".into()),
         ("build", "4.3.1".into()),

@@ -13,9 +13,10 @@ use p4kx_gui::{Model, ui};
 
 use crate::node_text::node_text;
 
-const WIDGETS: [Role; 7] = [
+const WIDGETS: [Role; 8] = [
     Role::Button,
     Role::TextInput,
+    Role::SearchInput,
     Role::MultilineTextInput,
     Role::RadioButton,
     Role::ComboBox,

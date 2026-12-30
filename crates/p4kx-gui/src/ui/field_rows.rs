@@ -17,7 +17,7 @@ use crate::theme::desktop::{
 };
 use crate::theme::ink;
 use crate::theme::tokens::Weight;
-use crate::widgets::rows::{focus_inside, paint_divider};
+use crate::widgets::rows::paint_divider;
 use crate::widgets::scroll_region;
 use crate::widgets::text::{caps, line, paint_left, plain};
 use crate::widgets::tooltip;
@@ -256,7 +256,7 @@ fn field_row(ui: &mut Ui, texts: &Texts, cache: &mut FieldCache, (index, row): (
         )
     };
     response.widget_info(|| WidgetInfo::labeled(Role::Row, true, described()));
-    focus_inside(ui.painter(), rect, &response);
+    flieder_egui::ViewTheme::focus_inside(ui, &response);
     if response.has_focus() {
         tooltip::show(&response, |ui| {
             tooltip::line(ui, described());

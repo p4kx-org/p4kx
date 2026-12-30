@@ -267,8 +267,10 @@ fn the_summary_lists_the_animations_in_the_interface_language() -> TestResult {
     assert!(harness.state_mut().submit_model_export(|| {}), "started");
     finished(&mut harness)?;
 
-    for label in ["Animationen 3", "Nicht geschriebene Animationen (1)"] {
-        assert!(harness.query_by_label_contains(label).is_some(), "{label}");
-    }
+    harness.get_by_label_contains("Animationen 3");
+    harness.get_by_role_and_label(
+        egui::accesskit::Role::Button,
+        "Nicht geschriebene Animationen (1)",
+    );
     Ok(())
 }

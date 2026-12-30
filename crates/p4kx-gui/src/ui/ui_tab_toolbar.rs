@@ -47,25 +47,10 @@ impl Cluster {
         egui::Id::unique(("ui-toolbar-group", self.label))
     }
 
-    fn width(&self, ui: &Ui) -> f32 {
-        ui.data(|data| data.get_temp::<f32>(self.id()))
-            .unwrap_or_default()
-    }
-
     fn show(&self, ui: &mut Ui, texts: &Texts) -> Option<usize> {
-        let names: Vec<String> = self.items.iter().map(|item| texts.get(*item)).collect();
-        let scope = egui::UiBuilder::new().scope_id(self.id());
-        let shown = ui.scope_builder(scope, |ui| {
-            ui.set_max_width(f32::INFINITY);
-            ui.label(eyebrow(&texts.get(self.label)));
-            segments::choice(ui, texts, self.label, &names, Some(self.active))
-        });
-        let width = shown.response.rect.width();
-        if self.width(ui).to_bits() != width.to_bits() {
-            ui.data_mut(|data| data.insert_temp(self.id(), width));
-            ui.ctx().request_discard("UI toolbar group width changed");
-        }
-        shown.inner
+        let names: Vec<_> = self.items.iter().map(|item| texts.get(*item)).collect();
+        ui.label(eyebrow(&texts.get(self.label)));
+        segments::choice(ui, texts, self.label, &names, Some(self.active))
     }
 }
 
@@ -94,7 +79,7 @@ enum Slot {
 /// state of the export.
 pub(super) fn show(ui: &mut Ui, model: &mut Model, requests: &mut Requests) {
     ui.spacing_mut().item_spacing = vec2(TOOLBAR_PADDING, TOOLBAR_PADDING);
-    let width = ui.available_width();
+    let width = flieder_egui::responsive::scroll_space(ui).x;
     let chosen = ScrollArea::both()
         .id_salt("ui-toolbar")
         .max_height(ui.ctx().content_rect().height() * UI_TOOLBAR_MAX_SHARE)
@@ -203,50 +188,35 @@ fn choices(ui: &mut Ui, model: &Model, width: f32) -> Chosen {
     let texts = model.texts();
     let slots = slots(model);
     let export = texts.get(UiText::Export);
-    let button_width = button::width(ui, Size::Normal, &export);
-    let mut widths: Vec<f32> = slots.iter().map(|(_, cluster)| cluster.width(ui)).collect();
-    widths.push(button_width);
-    let rows = pack(&widths, width, TOOLBAR_PADDING);
+    let button_width = button::width(ui, Kind::Cta, &export);
+    ui.set_max_width(width);
+    let groups: Vec<_> = slots
+        .iter()
+        .map(|(_, cluster)| {
+            segments::width(ui, |ui| {
+                let _sample = cluster.show(ui, texts);
+            })
+        })
+        .collect();
     let mut chosen = Chosen::default();
     let available = model.ui().export_available();
-    for row in rows {
-        ui.horizontal(|ui| {
-            for position in row {
-                let Some((slot, cluster)) = slots.get(position) else {
-                    chosen.export =
-                        button::button(ui, Kind::Cta, Size::Normal, &export, available).clicked();
-                    continue;
-                };
-                chosen.take(*slot, cluster.show(ui, texts));
-            }
+    let id = ui.make_persistent_id("ui-options");
+    super::panes::toolbar(ui, id, |toolbar| {
+        for ((slot, cluster), width) in slots.iter().zip(groups) {
+            chosen.take(
+                *slot,
+                toolbar.group(cluster.id(), width, |ui| cluster.show(ui, texts)),
+            );
+        }
+        chosen.export = toolbar.group(id.with("export"), button_width, |ui| {
+            button::button(ui, Kind::Cta, Size::Normal, &export, available).clicked()
         });
-    }
+    });
     chosen
 }
 
 fn mode_at(at: usize) -> Option<UiMode> {
     [UiMode::Files, UiMode::Ships].get(at).copied()
-}
-
-/// Splits items of the given widths into rows that each fit `available`, in order.
-pub(super) fn pack(widths: &[f32], available: f32, gap: f32) -> Vec<std::ops::Range<usize>> {
-    let mut rows = Vec::new();
-    let (mut start, mut used) = (0, 0.0_f32);
-    for (position, width) in widths.iter().enumerate() {
-        let needed = if position == start {
-            *width
-        } else {
-            used + gap + width
-        };
-        if position > start && needed > available {
-            rows.push(start..position);
-            (start, used) = (position, *width);
-        } else {
-            used = needed;
-        }
-    }
-    rows.push(start..widths.len());
-    rows
 }
 
 fn with_file<'a>(
@@ -258,6 +228,25 @@ fn with_file<'a>(
     all
 }
 
+fn receipt(response: egui::Response, texts: &Texts, summary: &UiExportSummary) {
+    tooltip::hover(response, |ui| {
+        tooltip::line(
+            ui,
+            texts.get(source_origin::label(Some(&summary.origins().artifact))),
+        );
+        tooltip::line(
+            ui,
+            texts.format(
+                UiText::ExportOriginReceipt,
+                &[(
+                    "file",
+                    summary.origin_receipt().display().to_string().into(),
+                )],
+            ),
+        );
+    });
+}
+
 fn outcome(ui: &mut Ui, model: &mut Model) {
     let texts = model.texts();
     let Some(export) = model.ui().export() else {
@@ -265,6 +254,22 @@ fn outcome(ui: &mut Ui, model: &mut Model) {
     };
     let (text, tone, running) = status_line(texts, export);
     let dismiss = texts.get(UiText::ExportDismiss);
+    if let UiExportStatus::Done(summary) = export.status() {
+        use flieder_egui::banner::{self, Caption};
+        let response = banner::show(
+            ui,
+            ui.make_persistent_id("ui-export-complete"),
+            Caption::new(&text, &text),
+            Caption::new(&dismiss, &dismiss),
+            |_, _| {},
+        );
+        let clicked = response.clicked();
+        receipt(response, texts, summary);
+        if clicked {
+            model.ui_mut().dismiss_export();
+        }
+        return;
+    }
     let mut dismissed = false;
     ui.horizontal_wrapped(|ui| {
         if running {
@@ -292,25 +297,8 @@ fn outcome(ui: &mut Ui, model: &mut Model) {
                 ui.add(Label::new(plain(text, FS_SM, Weight::Regular).color(tone)).selectable(true))
             }
         };
-        if let UiExportStatus::Done(summary) | UiExportStatus::DoneArchiveChanged(summary) =
-            export.status()
-        {
-            tooltip::hover(label, |ui| {
-                tooltip::line(
-                    ui,
-                    texts.get(source_origin::label(Some(&summary.origins().artifact))),
-                );
-                tooltip::line(
-                    ui,
-                    texts.format(
-                        UiText::ExportOriginReceipt,
-                        &[(
-                            "file",
-                            summary.origin_receipt().display().to_string().into(),
-                        )],
-                    ),
-                );
-            });
+        if let UiExportStatus::DoneArchiveChanged(summary) = export.status() {
+            receipt(label, texts, summary);
         }
         if !running {
             dismissed = button::button(ui, Kind::Ghost, Size::Compact, &dismiss, true).clicked();

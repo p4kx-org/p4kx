@@ -30,7 +30,7 @@ struct PaneTexts {
     key: Option<Id>,
     path: Option<CellText>,
     path_name: String,
-    chip: Option<(Arc<Galley>, chip::Tone)>,
+    chip: Option<(String, chip::Tone)>,
     count: Option<Arc<Galley>>,
     messages: Vec<Arc<Galley>>,
 }
@@ -104,11 +104,9 @@ fn path_line(ui: &mut Ui, cache: &PaneTexts) {
     response.widget_info(|| WidgetInfo::labeled(Role::Label, true, &cache.path_name));
     path.paint(ui, left, ink::text());
     let end = (left.left() + path.width()).min(left.right());
-    if let Some((galley, tone)) = cache.chip.clone() {
+    if let Some((label, tone)) = &cache.chip {
         let room = left.with_min_x(end + SPACE_2);
-        if room.width() > galley.size().x {
-            chip::paint(ui, pos2(room.left(), room.center().y), galley, tone);
-        }
+        chip::show(ui, room, label, *tone);
     }
 }
 
@@ -150,7 +148,7 @@ impl PaneTexts {
                     },
                 )),
                 path_name: path.clone(),
-                chip: Some((chip::galley(ui, &texts.get(kind)), tone)),
+                chip: Some((texts.get(kind), tone)),
                 count: count(ui, texts, detail),
                 messages: messages(texts, detail, (row.kind(), &path))
                     .into_iter()

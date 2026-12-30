@@ -42,7 +42,7 @@ fn ctrl_c_in_the_search_field_does_not_copy_the_cell() -> TestResult {
     let (_dir, mut harness) = opened(&both(), Language::BritishEnglish)?;
     harness.get_by_label("Gewehr").click();
     harness.run_steps(2);
-    harness.get_by_role(Role::TextInput).click();
+    harness.get_by_role(Role::SearchInput).click();
     harness.run_steps(2);
 
     ctrl_c(&mut harness);

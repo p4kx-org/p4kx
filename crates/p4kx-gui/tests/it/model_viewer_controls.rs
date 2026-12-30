@@ -85,11 +85,15 @@ fn moved(before: &Camera, after: &Camera) -> bool {
 }
 
 #[test]
-fn the_view_starts_framed_and_the_reset_action_waits_for_a_change() -> TestResult {
-    let (_folder, harness) = shown()?;
-
-    assert!(camera(&harness)?.is_fitted(), "framed to fit");
-    assert!(reset_is_disabled(&harness), "nothing to reset yet");
+fn resetting_an_already_framed_view_keeps_the_camera_and_does_not_orbit() -> TestResult {
+    let (_folder, mut harness) = shown()?;
+    let initial = camera(&harness)?;
+    assert!(initial.is_fitted() && initial.is_home());
+    let action = harness.get_by_label("Reset view");
+    assert!(action.rect().bottom() <= harness.get_by_role(Role::Canvas).rect().top());
+    action.click();
+    harness.run_steps(3);
+    assert_eq!(camera(&harness)?, initial);
     Ok(())
 }
 
@@ -182,7 +186,7 @@ fn the_reset_action_frames_the_model_again() -> TestResult {
     harness.run_steps(3);
 
     assert_eq!(camera(&harness)?, start, "back at the start");
-    assert!(reset_is_disabled(&harness), "nothing left to reset");
+    assert!(camera(&harness)?.is_home(), "nothing left to reset");
     Ok(())
 }
 
@@ -243,7 +247,7 @@ fn another_model_starts_with_its_own_framed_camera() -> TestResult {
         from + vec2(50.0, 30.0),
         PointerButton::Primary,
     );
-    assert!(!reset_is_disabled(&harness), "moved");
+    assert!(!camera(&harness)?.is_home(), "moved");
 
     harness.get_by_label("readme.txt").click();
     harness.run_steps(3);
@@ -251,6 +255,6 @@ fn another_model_starts_with_its_own_framed_camera() -> TestResult {
     viewing::wait_until(&mut harness, viewing::settled)?;
     harness.run_steps(3);
 
-    assert!(reset_is_disabled(&harness), "a fresh camera");
+    assert!(camera(&harness)?.is_home(), "a fresh camera");
     Ok(())
 }

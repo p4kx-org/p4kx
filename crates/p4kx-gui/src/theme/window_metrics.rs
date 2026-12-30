@@ -5,8 +5,8 @@
 //! `docs/design/p4kx-desktop-spec.json`.
 
 use super::desktop::{
-    BUTTON_HEIGHT, BUTTON_XS_HEIGHT, PREVIEW_HEIGHT, QUICK_FILTER_HEIGHT, ROW_HEIGHT, SCROLLBAR,
-    SIDEBAR_WIDTH, TOOLBAR_PADDING,
+    BUTTON_HEIGHT, PREVIEW_HEIGHT, QUICK_FILTER_HEIGHT, ROW_HEIGHT, SCROLLBAR, SIDEBAR_WIDTH,
+    TOOLBAR_PADDING,
 };
 use super::tokens::{SPACE_1, SPACE_2};
 
@@ -14,9 +14,10 @@ use super::tokens::{SPACE_1, SPACE_2};
 pub const WINDOW_MIN_WIDTH: f32 = 640.0;
 /// The height of the smallest window the main window can be resized to.
 pub const WINDOW_MIN_HEIGHT: f32 = 400.0;
-/// The width of the rail that stays of a collapsed sidebar: a compact button between two
-/// `space-1` margins.
-pub const SIDEBAR_RAIL_WIDTH: f32 = 2.0f32.mul_add(SPACE_1, BUTTON_XS_HEIGHT);
+/// Minimum horizontal clearance on each side of the sidebar toggle.
+pub const SIDEBAR_RAIL_INSET: f32 = SPACE_2;
+/// The desktop rail fits a standard target plus both insets.
+pub const SIDEBAR_RAIL_WIDTH: f32 = 2.0f32.mul_add(SIDEBAR_RAIL_INSET, ROW_HEIGHT);
 /// The width the room of a work tab below the tab bar keeps; a narrower window scrolls it.
 ///
 /// The smallest window less the rail, the scrollbar a low window shows and the `space-2` gutter

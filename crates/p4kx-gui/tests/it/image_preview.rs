@@ -14,10 +14,8 @@ use egui_kittest::kittest::Queryable;
 use imaging::{
     TestResult, archive, image, opened, select, settled, shown_level, textures, wait_until,
 };
+use p4kx_gui::theme::desktop::IMAGE_SELECTOR_GAP;
 use p4kx_gui::{Browser, ImagePreview, ImageStatus, Language, MipStatus, Model, PreviewTab};
-const PREVIEW_PADDING: f32 = 16.0;
-const PREVIEW_PADDING_Y: f32 = 8.0;
-const SELECTOR_GAP: f32 = 8.0;
 
 #[test]
 fn selecting_a_texture_shows_the_largest_mip_that_fits_the_view() -> TestResult {
@@ -32,13 +30,12 @@ fn selecting_a_texture_shows_the_largest_mip_that_fits_the_view() -> TestResult 
     );
     let level = shown_level(&harness).ok_or("no mip shown")?;
     let side = 1024_f32 / 2_f32.powi(i32::try_from(level)?);
-    let facts = harness
-        .get_by_label_contains("Format B8G8R8A8_UNORM")
-        .rect();
     let selector = harness.get_by_label("1024").rect();
-    let status = harness.get_by_label("10 Entries").rect();
-    let width = 2.0f32.mul_add(-PREVIEW_PADDING, facts.width());
-    let height = status.top() - selector.bottom() - SELECTOR_GAP - PREVIEW_PADDING_Y;
+    let view = harness
+        .get_by_role_and_label(Role::ScrollView, "Picture")
+        .rect();
+    let (width, height) = (view.width(), view.height());
+    assert!((view.top() - selector.bottom() - IMAGE_SELECTOR_GAP).abs() < 1.0);
     assert!(
         harness
             .query_by_role_and_label(Role::Image, &format!("Mip {level}: {side} × {side} pixels"))

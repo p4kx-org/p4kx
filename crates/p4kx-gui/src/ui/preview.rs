@@ -79,15 +79,19 @@ pub(super) fn show(ui: &mut Ui, model: &mut Model) {
     };
     let bar = preview_bar::tab_bar(ui, texts, browser, (model.preview_tab(), export));
     let tab = bar.tab;
-    let asked = tab_body(
-        ui,
-        texts,
-        browser,
-        tab,
-        (model.audio_volume(), model.viewer_support()),
-    );
+    let panel = ui.make_persistent_id(("preview-panel", tab));
+    let asked = flieder_egui::navigation::tab_panel(ui, panel, &bar.name, |ui| {
+        tab_body(
+            ui,
+            texts,
+            browser,
+            tab,
+            (model.audio_volume(), model.viewer_support()),
+        )
+    })
+    .inner;
     if let Some(text) = bar.copy {
-        ui.ctx().copy_text(text);
+        super::status::copy(ui, text);
     }
     model.set_preview_tab(tab);
     match bar.export {

@@ -116,20 +116,23 @@ bisherigen Freigaben, Sicherheitsvorgaben und Release-Regeln unberührt.
 
 ## Abgleich mit der Gestaltung
 
-Flieder UI 0.3.0 liefert über `appearance::brand` die Grundgestaltung.
+Flieder UI 0.7.0 liefert über `Palette::brand` die Grundgestaltung.
+`system::Settings` und `ViewTheme::apply` bestimmen den wirksamen Fensterstil.
+Die [Übersicht der 52 Integrationspunkte](flieder-integration.md) ordnet
+Bedienelemente, Produktzustand und Prüfungen einander zu.
 Die Auswahl der Anzeigedichte nutzt `density_picker`, die Auflösung
 `DensityPreference::resolve`. `segmented::show` gruppiert Detailstufen,
 Materialien und Filter mit Zählern. Die Schnellfilter lassen sich mit
 `Action::toggle` wieder abwählen. Suchfelder nutzen `ControlLayout` mit der
 Rolle `Search` für die Schrift und die Höhe des Editors mit Platzhaltertext.
-Das Fenster verwendet `Action` für Befehle und die Profilwahl, `Field` für den
-Archivschlüssel und die Ausgabeauswahl, `Notice` für Hinweise und `progress`
+Das Fenster verwendet `Action` für Befehle und die Profilwahl, `Edit::masked` für den
+Archivschlüssel, `Edit` für die Ausgabeauswahl, `Notice` für Hinweise und `progress`
 und `status` für den Arbeitsstand. `dialog::preview` zeigt die Schriftlizenz.
 Spielinhalte, der Bildhintergrund einer Vorschau und das P4KX-Zeichen behalten ihre
 eigenen Farben. Ein Wechsel des Profils erneuert die betroffenen Textlayouts.
 
-Die Flieder-Grundfläche ist dunkel `#14121B` oder hell `#F6F5FA`. Das Panel trägt
-`#1F1C29` oder Weiß. Die primäre Aktion kombiniert Violett mit Weiß.
+Die Flieder-Grundfläche ist dunkel `#16181C` oder hell `#F1F2F4`. Das Panel trägt
+`#22252A` oder Weiß. Die primäre Aktion zeigt Aubergine auf Limette.
 Die beiden Kontrastmodi verwenden Schwarz oder Weiß als Grundfläche.
 Die Oberfläche nutzt Satzschreibung, durchgehende Fokusmarkierungen und
 erkennbare Auswahlzustände. Schatten und Eckklammern gehören zum KRT-Stil.
@@ -143,7 +146,7 @@ Die Tests verwenden den gesperrten Paketstand der Anwendung. Aus dem Stammverzei
 mit den [lokalen Prüfeinstellungen](../development.md#local-checks) ausführen.
 
 ```powershell
-cargo test --locked -p p4kx-gui --lib theme:: ui::appearance::
+cargo test --locked -p p4kx-gui --lib -- theme:: ui::appearance::
 cargo test --locked -p p4kx-gui --lib the_window_restores_the_original_accent
 cargo test --locked -p p4kx-gui --test it theme_render::
 ```

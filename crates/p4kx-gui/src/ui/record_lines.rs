@@ -5,8 +5,8 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use egui::{
-    Color32, CornerRadius, CursorIcon, Galley, Id, Rect, Role, ScrollArea, Sense, Stroke, Ui,
-    UiBuilder, Vec2, WidgetInfo, pos2, vec2,
+    Color32, CornerRadius, Galley, Id, Rect, Role, ScrollArea, Sense, Stroke, Ui, UiBuilder, Vec2,
+    WidgetInfo, pos2, vec2,
 };
 
 use super::record_incoming;
@@ -15,12 +15,11 @@ use super::record_preview::{self, RecordStep};
 use super::record_value::{spoken_value, value_text};
 use super::table::head_fill;
 use crate::theme::desktop::{
-    CELL_PADDING_X, FOCUS_OFFSET, HAIRLINE, ROW_FONT, TABLE_HEAD_SIZE, TABLE_HEAD_TRACKING,
-    TREE_INDENT, TREE_RAIL_OFFSET, row_height,
+    CELL_PADDING_X, ROW_FONT, TABLE_HEAD_SIZE, TABLE_HEAD_TRACKING, TREE_INDENT, TREE_RAIL_OFFSET,
+    row_height,
 };
 use crate::theme::ink;
 use crate::theme::tokens::{FS_XS, SPACE_2, Weight};
-use crate::widgets::focus::focus_ring_square;
 use crate::widgets::rows::paint_divider;
 use crate::widgets::scroll_region;
 use crate::widgets::text::{caps, line, paint_left, plain};
@@ -29,6 +28,7 @@ use crate::{
     FieldLine, IncomingView, LineValue, RecordChangeText, RecordText, RecordView, ScrollText, Text,
     Texts,
 };
+use flieder_egui::Action;
 
 const MAX_ROWS: usize = 512;
 const HEADS: [Text; 2] = [
@@ -276,7 +276,7 @@ fn row(
 /// Shows the value of `field` in `cell`: a link to the Record it refers to, named by `follow`, or
 /// the value as text; returns the step a click asks for.
 fn value(
-    ui: &Ui,
+    ui: &mut Ui,
     texts: &Texts,
     (index, field, follow): (usize, &FieldLine, Text),
     (cell, laid): (Rect, &Laid),
@@ -326,36 +326,25 @@ fn name(ui: &Ui, cell: Rect, depth: u16, galley: &Arc<Galley>) {
 /// Shows the value of a link line in `cell` as a link named by `label`, the target's type after it;
 /// returns whether it was clicked.
 fn link_cell(
-    ui: &Ui,
+    ui: &mut Ui,
     (index, cell): (usize, Rect),
     laid: &Laid,
     label: impl Fn() -> String,
 ) -> bool {
-    let (galley, colour) = &laid.value;
-    let size = vec2(galley.size().x.min(cell.width()), galley.size().y);
-    let link = Rect::from_min_size(pos2(cell.left(), cell.center().y - size.y / 2.0), size);
-    let response = ui
-        .interact(
-            link,
-            ui.scope_id().with(("record-link", index)),
-            Sense::click(),
-        )
-        .on_hover_cursor(CursorIcon::PointingHand);
-    response.widget_info(|| WidgetInfo::labeled(Role::Link, true, label()));
-    let hovered = response.hovered();
-    let shown = if hovered && *colour == ink::accent() {
-        ink::accent_hover()
-    } else {
-        *colour
-    };
-    ui.painter().galley(link.min, Arc::clone(galley), shown);
-    if hovered {
-        ui.painter()
-            .hline(link.x_range(), link.bottom(), Stroke::new(HAIRLINE, shown));
-    }
-    if response.has_focus() {
-        focus_ring_square(ui, link, ink::accent(), FOCUS_OFFSET);
-    }
+    let name = label();
+    let action = Action::link(
+        ui.make_persistent_id(("record-link", index)),
+        laid.value.0.text(),
+    )
+    .accessible_name(&name);
+    let mut row = ui.new_child(
+        UiBuilder::new()
+            .max_rect(cell)
+            .layout(egui::Layout::left_to_right(egui::Align::Center)),
+    );
+    row.shrink_clip_rect(cell);
+    let response = row.add(action);
+    let link = response.rect;
     if let Some(trailer) = &laid.trailer {
         trailer.paint(
             ui,

@@ -106,18 +106,6 @@ pub(crate) fn paint_table_row(painter: &Painter, rect: Rect, state: RowState, st
     }
 }
 
-/// Paints the focus ring 2 points inside a row or head cell at `rect` while `response` has focus.
-pub(crate) fn focus_inside(painter: &Painter, rect: Rect, response: &egui::Response) {
-    if response.has_focus() {
-        painter.rect_stroke(
-            rect.shrink(FOCUS_WIDTH),
-            CornerRadius::ZERO,
-            Stroke::new(FOCUS_WIDTH, ink::accent()),
-            egui::StrokeKind::Inside,
-        );
-    }
-}
-
 /// Paints a hairline divider under a row.
 pub(crate) fn paint_divider(painter: &Painter, rect: Rect) {
     painter.hline(

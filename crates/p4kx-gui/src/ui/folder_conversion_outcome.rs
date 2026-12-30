@@ -4,17 +4,14 @@
 use std::time::Duration;
 
 use egui::{Id, Ui};
-use flieder_egui::i18n::FluentValue;
 use p4kx_extraction::Progress;
 
 use super::extraction::number;
-use super::extraction_outcome::{decorate, lists, outcome_window, ratio};
+use super::extraction_outcome::{decorate, lists, outcome_window};
+use super::task::Status;
 use crate::theme::desktop::MODAL_WIDTH;
 use crate::theme::ink;
-use crate::theme::tokens::SPACE_3;
-use crate::widgets::button::Kind;
 use crate::widgets::frames::{self, Tone};
-use crate::widgets::indicator;
 use crate::widgets::placement;
 use crate::{
     ExtractionStatus, ExtractionSummary, ExtractionText, FolderConversionText as T, Model, Texts,
@@ -43,7 +40,7 @@ pub(super) fn show(ui: &Ui, model: &mut Model) {
                 T::SummaryCancelledTitle
             };
             outcome_window(ui, texts, (title, Tone::Normal), &mut open, |ui| {
-                finished(ui, texts, summary, &input);
+                ui.push_id(run.id(), |ui| finished(ui, texts, summary, &input));
             });
         }
         ExtractionStatus::Failed(reason) => {
@@ -67,7 +64,6 @@ pub(super) fn show(ui: &Ui, model: &mut Model) {
     }
 }
 
-/// Shows the non-modal progress window; returns whether Cancel was pressed.
 fn running_window(ui: &Ui, texts: &Texts, progress: Progress, cancelling: bool) -> bool {
     let mut cancel = false;
     let title = texts.get(T::RunningTitle);
@@ -78,41 +74,24 @@ fn running_window(ui: &Ui, texts: &Texts, progress: Progress, cancelling: bool) 
         .default_width(MODAL_WIDTH)
         .show(ui.ctx(), |ui| {
             frames::head(ui, (&title, Tone::Normal), false, None);
-            cancel = running(ui, texts, progress, cancelling);
+            cancel = running(texts, progress).window(ui, texts, &title, cancelling);
         });
     decorate(ui, shown, Tone::Normal);
     ui.ctx().request_repaint_after(REFRESH);
     cancel
 }
 
-fn running(ui: &mut Ui, texts: &Texts, progress: Progress, cancelling: bool) -> bool {
+fn running(texts: &Texts, progress: Progress) -> Status {
     if progress.entries_total == 0 {
-        indicator::waiting(ui, false, &texts.get(T::Scanning));
-        ui.add_space(SPACE_3);
-    } else {
-        let fraction = if progress.bytes_total == 0 {
-            1.0
-        } else {
-            ratio(progress.bytes_done, progress.bytes_total)
-        };
-        let percent = (fraction * 100.0).floor();
-        let label = texts.format(
-            T::Progress,
-            &[
-                ("done", number(texts, progress.entries_done)),
-                ("total", number(texts, progress.entries_total)),
-                ("percent", FluentValue::from(f64::from(percent))),
-            ],
-        );
-        indicator::task(ui, &label, Some(fraction), cancelling);
+        return Status::waiting(texts.get(T::Scanning));
     }
-    frames::foot_rule(ui);
-    if cancelling {
-        indicator::waiting(ui, true, &texts.get(ExtractionText::Cancelling));
-        false
-    } else {
-        frames::foot_action(ui, &texts.get(ExtractionText::Cancel), Kind::Ghost)
-    }
+    Status::entries(
+        texts,
+        T::Progress,
+        (progress.entries_done, progress.entries_total),
+        flieder_egui::progress::Count::new(progress.bytes_done, progress.bytes_total),
+        T::Scanning,
+    )
 }
 
 fn finished(ui: &mut Ui, texts: &Texts, summary: &ExtractionSummary, input: &str) {

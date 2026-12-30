@@ -88,6 +88,7 @@ Queries, exports Records and the P4KX catalog, converts a folder of extracted fi
 `Game2.dcb` on its own, and fits down to a window of 640 by 400 points. On Windows its 3D view
 opens Direct3D 12 first and falls back to the default backends; `WGPU_BACKEND` overrides that.
 The window starts in Flieder Dark and uses Noto Sans in German and British English.
+When the tabs no longer fit, **Workspace** lists them and shows the active tab.
 In **Help → Appearance**, choose Flieder, the dark orange KRT desktop or personal
 colours. Set **Density** to **Compact** for smaller controls on a desktop or
 a touchscreen with a mouse. You can also follow the system, select high contrast

@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use egui::{Label, ScrollArea, Ui};
+use egui::Ui;
 use flieder_egui::i18n::FluentValue;
 
-use super::hex_view;
+use super::{hex_view, reading};
 use crate::theme::ink;
 use crate::widgets::frames;
-use crate::widgets::scroll_region::{self, Jump};
+use crate::widgets::scroll_region::Jump;
 use crate::{
     PREVIEW_SIZE_LIMIT, Preview, PreviewContents, PreviewStatus, PreviewTab, ScrollText, Text,
     Texts, format,
@@ -26,10 +26,14 @@ pub(super) fn status_body(
     let language = texts.language();
     frames::preview_body().show(ui, |ui| match preview.status() {
         PreviewStatus::Loading => {
-            ui.horizontal(|ui| {
-                crate::widgets::indicator::spinner(ui, crate::theme::desktop::SPINNER_INLINE);
-                ui.label(texts.format(Text::PreviewLoading, &[path_arg()]));
-            });
+            let message = texts.format(Text::PreviewLoading, &[path_arg()]);
+            let _ = flieder_egui::feedback::Surface::new(
+                ui.make_persistent_id("loading"),
+                flieder_egui::feedback::Phase::Loading,
+                &message,
+                path,
+            )
+            .show(ui);
         }
         PreviewStatus::TooLarge => {
             ui.label(texts.format(
@@ -51,7 +55,13 @@ pub(super) fn status_body(
                     )
                 },
             );
-            ui.colored_label(ink::error(), text);
+            let _ = flieder_egui::feedback::Surface::new(
+                ui.make_persistent_id("failed"),
+                flieder_egui::feedback::Phase::Failed,
+                &text,
+                path,
+            )
+            .show(ui);
         }
         status @ (PreviewStatus::ArchiveChanged
         | PreviewStatus::KeyRequired
@@ -100,26 +110,16 @@ fn ready(
 }
 
 fn text_rows(ui: &mut Ui, texts: &Texts, contents: &PreviewContents, jump: Option<Jump<'_>>) {
-    let area = ScrollArea::both()
-        .id_salt("preview-text")
-        .auto_shrink(false);
-    let id = ui.scope_id().with("preview-text");
-    let stride = ui.text_style_height(&egui::TextStyle::Body);
-    scroll_region::show(
+    let id = ui.make_persistent_id("preview-text");
+    let count = contents.line_count();
+    reading::Page::numbered(ui, id, count, count).show(
         ui,
-        (id, || texts.get(ScrollText::Text)),
-        stride,
-        area,
-        |area, ui| {
-            let area = match Jump::offset(jump, stride) {
-                Some(y) => area.vertical_scroll_offset(y),
-                None => area,
-            };
-            scroll_region::rows(area, ui, stride, contents.line_count(), |ui, rows| {
-                for index in rows {
-                    ui.add(Label::new(contents.line(index)).extend());
-                }
-            })
+        &texts.get(ScrollText::Text),
+        Jump::target(jump),
+        |index, _| {
+            let text = crate::shown_line::full_text(contents.line(index));
+            Some(reading::Row::plain((index + 1).to_string(), text))
         },
+        |_, _, _| {},
     );
 }

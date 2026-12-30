@@ -222,12 +222,8 @@ fn an_animation_no_bone_matches_is_reported_as_not_written() -> TestResult {
         AnimationNoteKind::NoBoneMatched { skipped_tracks: 1 },
         "its track"
     );
-    for label in [
-        "Animations not written (2)",
-        "no track matches a bone, one track skipped",
-    ] {
-        assert!(harness.query_by_label_contains(label).is_some(), "{label}");
-    }
+    harness.get_by_role_and_label(egui::accesskit::Role::Button, "Animations not written (2)");
+    harness.get_by_label_contains("no track matches a bone, one track skipped");
     Ok(())
 }
 
@@ -235,11 +231,10 @@ fn an_animation_no_bone_matches_is_reported_as_not_written() -> TestResult {
 fn the_unmatched_animation_is_reported_in_the_interface_language() -> TestResult {
     let (_folder, harness) = exported(Language::German, with_stray())?;
 
-    for label in [
+    harness.get_by_role_and_label(
+        egui::accesskit::Role::Button,
         "Nicht geschriebene Animationen (2)",
-        "keine Spur passt zu einem Knochen, eine Spur übersprungen",
-    ] {
-        assert!(harness.query_by_label_contains(label).is_some(), "{label}");
-    }
+    );
+    harness.get_by_label_contains("keine Spur passt zu einem Knochen, eine Spur übersprungen");
     Ok(())
 }

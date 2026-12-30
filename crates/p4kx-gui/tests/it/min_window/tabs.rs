@@ -40,6 +40,36 @@ fn the_rail_and_the_work_surface_of_the_smallest_window_have_their_metrics() -> 
 }
 
 #[test]
+fn the_navigation_clears_the_rail_in_each_density() -> TestResult {
+    use p4kx_settings::ControlDensity;
+
+    let Some(renderer) = renderer() else {
+        return Ok(());
+    };
+    let (_dir, mut harness) = opened(WorkTab::Archive, Language::German, MIN, renderer)?;
+    for density in [
+        ControlDensity::Touch,
+        ControlDensity::Compact,
+        ControlDensity::Comfortable,
+    ] {
+        for accent in [Accent::Flieder, Accent::Krt] {
+            harness.state_mut().set_appearance(Appearance {
+                density,
+                accent,
+                ..Appearance::default()
+            });
+            harness.run_steps(4);
+            for label in ["Seitenleiste einblenden", "Seitenleiste ausblenden"] {
+                super::check_navigation(&harness, Language::German, label)?;
+                harness.get_by_role_and_label(Role::Button, label).click();
+                harness.run_steps(4);
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn a_wrapped_german_toolbar_reserves_its_second_row_only_while_it_wraps() -> TestResult {
     let Some(renderer) = renderer() else {
         return Ok(());

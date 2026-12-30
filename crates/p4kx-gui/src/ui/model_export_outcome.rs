@@ -8,20 +8,20 @@ use egui::{Color32, Id, Ui};
 use flieder_egui::i18n::FluentValue;
 use p4kx_extraction::Guid;
 
-use super::extraction_outcome::{decorate, ratio};
+use super::extraction_outcome::decorate;
 use super::model_export_animations as animations;
 use super::model_export_notes::{missing_textures, notes, number};
 use super::model_info_rows::file_name;
-use super::record_export_outcome::{list, outcome_window};
+use super::record_export_outcome::outcome_window;
+use super::report;
+use super::task::Status;
 use crate::theme::desktop::MODAL_WIDTH;
 use crate::theme::ink;
-use crate::widgets::button::Kind;
 use crate::widgets::frames::{self, Tone};
-use crate::widgets::indicator;
 use crate::widgets::placement;
 use crate::{
-    ExtractionText, Language, Model, ModelExportFailure, ModelExportProgress, ModelExportStage,
-    ModelExportStatus, ModelExportSummary, ModelExportText as T, ModelInfoText, Texts, format,
+    Language, Model, ModelExportFailure, ModelExportProgress, ModelExportStage, ModelExportStatus,
+    ModelExportSummary, ModelExportText as T, ModelInfoText, Texts, format,
 };
 
 const REFRESH: Duration = Duration::from_millis(100);
@@ -48,7 +48,8 @@ pub(super) fn show(ui: &Ui, model: &mut Model) {
                 .default_width(MODAL_WIDTH)
                 .show(ui.ctx(), |ui| {
                     frames::head(ui, (&title, Tone::Normal), false, None);
-                    cancel = running(ui, texts, (run.name(), progress), cancelling);
+                    cancel = running(texts, (run.name(), progress))
+                        .window(ui, texts, &title, cancelling);
                 });
             decorate(ui, shown, Tone::Normal);
             ui.ctx().request_repaint_after(REFRESH);
@@ -128,45 +129,25 @@ fn failed(
     }
 }
 
-fn running(
-    ui: &mut Ui,
-    texts: &Texts,
-    (name, progress): (&str, ModelExportProgress),
-    cancelling: bool,
-) -> bool {
-    let language = texts.language();
-    let fraction = if progress.stage == ModelExportStage::Writing && progress.total > 0 {
-        ratio(progress.done, progress.total)
-    } else {
-        0.0
-    };
-    match progress.stage {
-        ModelExportStage::Reading => {
-            indicator::waiting(
-                ui,
-                false,
-                &texts.format(T::Reading, &[("name", name.to_owned().into())]),
-            );
-        }
-        ModelExportStage::Writing => {
-            let percent = (fraction * 100.0).floor();
-            let label = texts.format(
-                T::Progress,
-                &[
-                    ("done", format::size(progress.done, language).into()),
-                    ("total", format::size(progress.total, language).into()),
-                    ("percent", FluentValue::from(f64::from(percent))),
-                ],
-            );
-            indicator::task(ui, &label, Some(fraction), cancelling);
-        }
+fn running(texts: &Texts, (name, progress): (&str, ModelExportProgress)) -> Status {
+    if progress.stage == ModelExportStage::Reading {
+        return Status::waiting(texts.format(T::Reading, &[("name", name.into())]));
     }
-    frames::foot_rule(ui);
-    if cancelling {
-        indicator::waiting(ui, true, &texts.get(ExtractionText::Cancelling));
-        false
-    } else {
-        frames::foot_action(ui, &texts.get(ExtractionText::Cancel), Kind::Ghost)
+    let Some(count) = flieder_egui::progress::Count::new(progress.done, progress.total) else {
+        return Status::waiting(texts.get(T::RunningTitle));
+    };
+    let language = texts.language();
+    let label = texts.format(
+        T::Progress,
+        &[
+            ("done", format::size(progress.done, language).into()),
+            ("total", format::size(progress.total, language).into()),
+            ("percent", f64::from(count.percent()).into()),
+        ],
+    );
+    Status {
+        label,
+        count: Some(count),
     }
 }
 
@@ -176,7 +157,9 @@ fn summary_window(ui: &Ui, texts: &Texts, (run, summary): (u64, &ModelExportSumm
         ui,
         texts,
         (OUTCOME, T::SummaryTitle.into(), Tone::Normal),
-        |ui| finished(ui, &laid),
+        |ui| {
+            ui.push_id(laid.key.0, |ui| finished(ui, texts, &laid));
+        },
     )
 }
 
@@ -257,29 +240,29 @@ impl Laid {
     }
 }
 
-fn finished(ui: &mut Ui, laid: &Laid) {
+fn finished(ui: &mut Ui, texts: &Texts, laid: &Laid) {
     for (note, colour) in &laid.notes {
         ui.colored_label(*colour, note);
     }
-    list(
+    report::formatted(
         ui,
+        texts,
         (&laid.textures_heading, "model-export-textures"),
         &laid.textures,
-        None,
         true,
     );
-    list(
+    report::formatted(
         ui,
+        texts,
         (&laid.animations_heading, "model-export-animations"),
         &laid.animations,
-        None,
         true,
     );
-    list(
+    report::formatted(
         ui,
+        texts,
         (&laid.heading, "model-export-chunks"),
         &laid.chunks,
-        None,
         true,
     );
 }

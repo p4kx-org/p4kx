@@ -127,3 +127,22 @@ pub(crate) const fn open(variants: usize) -> EntityRole {
         expanded: true,
     }
 }
+
+pub(crate) fn disclose(harness: &Harness<'_, Model>, name: &str, action: egui::accesskit::Action) {
+    use egui_kittest::kittest::{NodeT, Queryable};
+
+    let node = harness.get_by_role_and_label(egui::accesskit::Role::TreeItem, name);
+    let (target_node, target_tree) = node.accesskit_node().locate();
+    assert!(
+        node.accesskit_node().data().supports_action(action),
+        "{name} must support {action:?}"
+    );
+    harness.event(egui::Event::AccessKitActionRequest(
+        egui::accesskit::ActionRequest {
+            action,
+            target_node,
+            target_tree,
+            data: None,
+        },
+    ));
+}

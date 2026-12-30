@@ -128,7 +128,9 @@ pub const RADIO_DOT: f32 = 8.0;
 /// The corner of a checkbox in whole points, `input[type="checkbox"] { border-radius: 2px }`.
 pub const CHECKBOX_RADIUS: u8 = 2;
 
-/// The left padding of the tab bar.
+/// Clearance below the header for workspace navigation and the sidebar toggle.
+pub const WORK_TABS_TOP: f32 = SPACE_3;
+/// The horizontal inset on both sides of the workspace tab bar.
 pub const TAB_BAR_PADDING_LEFT: f32 = SPACE_3;
 /// The horizontal padding of a tab.
 pub const TAB_PADDING_X: f32 = 14.0;

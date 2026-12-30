@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use egui::{Align, Align2, Frame, Key, Layout, Margin, TextEdit, Ui, vec2};
+use egui::{Align, Layout, Ui};
 
-use flieder_egui::Field;
+use flieder_egui::inputs::Edit;
 
 use super::extraction::{foot, group_label, path_field};
 use super::regions;
@@ -11,10 +11,9 @@ use crate::dialog::Dialog;
 use crate::output_target::{NameProblem, Selection, TargetSelection};
 use crate::theme::desktop::MODAL_GROUP_GAP;
 use crate::theme::ink;
-use crate::theme::tokens::{FS_BODY, FS_SM, SPACE_3, TOUCH_TARGET, Weight, font};
+use crate::theme::tokens::{FS_SM, Weight};
 use crate::widgets::button::{self, Kind, Size};
-use crate::widgets::field;
-use crate::widgets::frames::{self, Tone, px};
+use crate::widgets::frames::{self, Tone};
 use crate::widgets::placement;
 use crate::widgets::text::plain;
 use crate::{OutputTargetText as T, Text, Texts};
@@ -145,31 +144,15 @@ fn name(ui: &mut Ui, texts: &Texts, pending: &mut Selection) -> bool {
         })
     });
     let first = pending.take_focus();
-    let control = |ui: &mut Ui| {
-        let bloom = field::bloom_slot(ui);
-        let frame = field::frame_slot(ui);
-        let edit = TextEdit::singleline(pending.name_mut())
-            .font(font(FS_BODY, Weight::Regular))
-            .frame(Frame::NONE.inner_margin(Margin::symmetric(px(SPACE_3), 0)))
-            .min_size(vec2(0.0, ink::target(TOUCH_TARGET)))
-            .desired_width(ui.available_width())
-            .align(Align2::LEFT_CENTER);
-        let response = ui.add(edit);
-        field::paint_frame(ui, frame, response.rect, response.has_focus());
-        if response.has_focus() {
-            field::paint_bloom(ui, bloom, response.rect);
-        }
-        response
-    };
-    let field = Field::new(egui::Id::unique("output-target-name"), &label, control);
-    let response = ui.add(field.with_error(problem.as_deref()));
-    if response.changed() {
-        ui.ctx().request_repaint();
-    }
+    let id = egui::Id::unique("output-target-name");
     if first {
-        response.request_focus();
+        ui.memory_mut(|memory| memory.request_focus(crate::widgets::field::editor_id(id)));
     }
-    response.lost_focus() && ui.input(|input| input.key_pressed(Key::Enter))
+    let (draft, original) = pending.edit_name();
+    Edit::new(id, &label)
+        .error(problem.as_deref())
+        .show_response(ui, draft, original)
+        .submitted
 }
 
 fn notices(ui: &mut Ui, texts: &Texts, pending: &Selection) {

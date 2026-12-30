@@ -12,7 +12,7 @@ use crate::theme::desktop::{
 use crate::theme::ink;
 use crate::theme::tokens::SPACE_2;
 use crate::widgets::focus::focus_ring_square;
-use crate::widgets::rows::{RowState, chevron, focus_inside, paint_row, row_weight};
+use crate::widgets::rows::{RowState, chevron, paint_row, row_weight};
 use crate::widgets::text::{line, paint_left, plain};
 use crate::widgets::tooltip;
 use crate::{Browser, Model, PreviewTab, RecordTree, Text, Texts, TreeNode, TreeRow};
@@ -147,7 +147,7 @@ fn show_row(
         );
         container_note::show(ui, (texts, notes), container, note_rect);
     }
-    focus_inside(ui.painter(), rect, &response);
+    flieder_egui::ViewTheme::focus_inside(ui, &response);
     if tooltip::hover(response, |ui| {
         tooltip::line(ui, name);
         if let Some((_, status)) = container

@@ -63,7 +63,9 @@ fn records_shown(
     settle(&mut harness, |model| {
         matches!(model.comparison().status(), ComparisonStatus::Finished(_))
     })?;
-    harness.get_by_role_and_label(Role::Tab, records).click();
+    harness
+        .get_by_role_and_label(Role::Tab, &format!("{records} (8)"))
+        .click();
     harness.run_quiet();
     Ok(harness)
 }
@@ -122,7 +124,9 @@ fn extracting_the_changes_of_a_side_belongs_to_the_entries_tab() -> TestResult {
     )?;
 
     let on_records = harness.query_by_label_contains("Extract new").is_some();
-    harness.get_by_role_and_label(Role::Tab, "Entries").click();
+    harness
+        .get_by_role_and_label(Role::Tab, "Entries (1)")
+        .click();
     harness.run_quiet();
     let on_entries = harness.query_by_label_contains("Extract new").is_some();
 
@@ -238,10 +242,10 @@ fn the_filter_narrows_the_record_list() -> TestResult {
         ("Compare", "Records"),
     )?;
 
-    harness.get_by_role(Role::TextInput).click();
+    harness.get_by_role(Role::SearchInput).click();
     harness.run_quiet();
     harness
-        .get_by_role(Role::TextInput)
+        .get_by_role(Role::SearchInput)
         .type_text("makers/gone");
     settle(&mut harness, |model| {
         model
@@ -286,9 +290,7 @@ fn the_records_tab_is_missing_without_the_record_level() -> TestResult {
     })?;
 
     assert!(
-        harness
-            .query_by_role_and_label(Role::Tab, "Records")
-            .is_none(),
+        harness.query_by_label_contains("Records (").is_none(),
         "no Records tab"
     );
     Ok(())

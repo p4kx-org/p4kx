@@ -63,7 +63,9 @@ fn changed_record()
     settle(&mut harness, |model| {
         matches!(model.comparison().status(), ComparisonStatus::Finished(_))
     })?;
-    harness.get_by_role_and_label(Role::Tab, "Records").click();
+    harness
+        .get_by_role_and_label(Role::Tab, "Records (1)")
+        .click();
     harness.run_quiet();
     harness.get_by_label("Changed: libs/wide/record").click();
     settle(&mut harness, detail_loaded)?;

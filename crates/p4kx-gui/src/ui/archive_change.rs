@@ -10,7 +10,7 @@ use crate::theme::tokens::SPACE_3;
 use crate::widgets::frames;
 use crate::widgets::indicator::warning_icon;
 use crate::{Extraction, Model, Text};
-use flieder_egui::Action;
+use flieder_egui::inputs::Choice;
 
 fn archive_path(model: &Model) -> String {
     model
@@ -57,19 +57,16 @@ pub(super) fn show(ui: &mut Ui, model: &mut Model) {
                         &[("path", path.into()), ("stopped", stopped.into())],
                     );
                     let label = texts.get(Text::ActionReload);
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        let action = Action::toolbar(egui::Id::unique("reload-archive"), &label);
-                        reload = ui.add_enabled(!running, action).clicked();
-                        ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                            super::warning_notice::live(
-                                ui,
-                                "changed",
-                                &notice,
-                                flieder_egui::Severity::Warning,
-                                ink::text(),
-                            );
-                        });
-                    });
+                    let action = Choice::new((), &label);
+                    let choices = [if running { action.disabled() } else { action }];
+                    reload = super::warning_notice::message(
+                        egui::Id::unique("changed"),
+                        &notice,
+                        flieder_egui::Severity::Warning,
+                        ink::text(),
+                    )
+                    .show_actions(ui, &texts.get(Text::MenuArchive), &choices)
+                    .is_some();
                 });
             });
         });

@@ -12,7 +12,7 @@ use std::path::PathBuf;
 use super::software_wgpu::software_wgpu_setup;
 use eframe::egui_wgpu::RendererOptions;
 use egui_kittest::Harness;
-use egui_kittest::kittest::Queryable;
+use egui_kittest::kittest::{NodeT, Queryable};
 use egui_kittest::wgpu::{WgpuTestRenderer, create_render_state};
 
 use crate::{AssemblyExport, AssemblyExportForm, AssemblyExportStage, Language, Model};
@@ -93,8 +93,9 @@ fn the_package_progress_window_is_drawn_while_the_export_runs() -> TestResult {
                 .is_some_and(AssemblyExport::is_running),
             "still running"
         );
-        assert!(harness.query_by_label_contains(title).is_some(), "{title}");
-        assert!(harness.query_by_label_contains(text).is_some(), "{text}");
+        harness.get_by_role_and_label(egui::accesskit::Role::Window, title);
+        let status = harness.get_by_role_and_label(egui::accesskit::Role::Status, title);
+        assert_eq!(status.accesskit_node().data().value(), Some(text));
         let image = harness.render()?;
         let (width, height) = (image.width(), image.height());
         save(

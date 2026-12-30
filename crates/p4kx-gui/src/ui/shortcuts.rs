@@ -45,6 +45,9 @@ fn idle(model: &Model) -> bool {
 
 /// Applies the keyboard shortcuts of the Archive menu that the user pressed this frame.
 pub(super) fn handle(ui: &Ui, model: &mut Model) {
+    if ui.ctx().text_edit_focused() || ui.memory(|memory| memory.top_modal_layer().is_some()) {
+        return;
+    }
     let (reload, extract) = ui.input_mut(|input| {
         (
             input.consume_shortcut(&RELOAD),

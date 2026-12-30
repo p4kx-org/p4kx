@@ -11,7 +11,7 @@ use crate::theme::desktop::{CELL_PADDING_X, CHANGE_COLUMN, RECORD_TYPE_COLUMN, r
 use crate::theme::ink;
 use crate::theme::tokens::{FS_XS, Weight};
 use crate::widgets::chip;
-use crate::widgets::rows::{RowState, focus_inside, row_weight};
+use crate::widgets::rows::{RowState, row_weight};
 use crate::widgets::table_row::RowSlots;
 use crate::widgets::text::{line, paint_left, plain};
 use crate::widgets::tooltip;
@@ -57,6 +57,7 @@ pub(super) fn show(
     let left = ui.max_rect().left();
     let body_top = ui.cursor().top() + row_height();
     ui.spacing_mut().item_spacing = Vec2::ZERO;
+    let focus_ui = ui.new_child(egui::UiBuilder::new());
     table(ui, reveal)
         .header(row_height(), |mut header| {
             for (index, (column, _)) in COLUMNS.into_iter().enumerate() {
@@ -78,8 +79,13 @@ pub(super) fn show(
         .body(|body| {
             regions::rows(body, row_height(), view.shown().len(), |row| {
                 let index = row.index();
-                let (clicked, is_hovered) =
-                    show_row(row, (texts, view), &mut cache, hovered == Some(index));
+                let (clicked, is_hovered) = show_row(
+                    &focus_ui,
+                    row,
+                    (texts, view),
+                    &mut cache,
+                    hovered == Some(index),
+                );
                 action = clicked.or_else(|| action.take());
                 if is_hovered {
                     hovered_now = Some(index);
@@ -124,6 +130,7 @@ fn table(ui: &mut Ui, reveal: Option<usize>) -> TableBuilder<'_> {
 }
 
 fn show_row(
+    focus_ui: &Ui,
     mut row: TableRow<'_, '_>,
     (texts, view): (&Texts, &RecordChangeView),
     cache: &mut RecordRowCache,
@@ -157,7 +164,7 @@ fn show_row(
     }
     let response = row.response();
     if let Some(slots) = slots {
-        slots.paint(&response, state, index % 2 == 1);
+        slots.paint(focus_ui, &response, state, index % 2 == 1);
     }
     let is_hovered = response.hovered();
     let clicked = finish_row(&response, texts, record, active);
@@ -178,11 +185,7 @@ fn finish_row(response: &Response, texts: &Texts, record: &RecordChangeRow, acti
         );
         WidgetInfo::selected(Role::Row, true, active, name)
     });
-    focus_inside(
-        &response.ctx.layer_painter(response.layer_id),
-        response.rect,
-        response,
-    );
+
     tooltip::hover(response.clone(), |ui| {
         tooltip::line(ui, shown_path(texts, record));
         tooltip::line(ui, record.type_name());

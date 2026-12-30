@@ -5,7 +5,7 @@ use crate::theme::ink;
 use std::sync::Arc;
 
 use egui::scroll_area::ScrollAreaOutput;
-use egui::{Align, Layout, Rect, Role, ScrollArea, Sense, Ui, WidgetInfo, pos2, vec2};
+use egui::{Align, Layout, Role, ScrollArea, Sense, Ui, WidgetInfo, pos2, vec2};
 use egui_extras::{Column, TableBuilder, TableRow};
 
 use super::localization_laid::{Cell, Laid};
@@ -16,7 +16,7 @@ use crate::theme::desktop::{
     row_height,
 };
 use crate::widgets::chip::{self, Tone};
-use crate::widgets::rows::{RowState, focus_inside, paint_divider, paint_table_row};
+use crate::widgets::rows::{RowState, paint_divider, paint_table_row};
 use crate::widgets::scroll_region::{self, Stand};
 use crate::{LocalizationTab, LocalizationTable, ScrollText, TextLanguage, Texts};
 
@@ -234,7 +234,12 @@ fn show_row(mut row: TableRow<'_, '_>, shown: &Shown<'_>, id: u32) -> (Option<Pi
     (picked, hovered)
 }
 
-fn cell(ui: &Ui, shown: &Shown<'_>, (id, column): (u32, usize), state: RowState) -> egui::Response {
+fn cell(
+    ui: &mut Ui,
+    shown: &Shown<'_>,
+    (id, column): (u32, usize),
+    state: RowState,
+) -> egui::Response {
     let rect = ui.max_rect();
     let row_rect = rect.with_max_x(ui.clip_rect().right().max(rect.right()));
     paint_table_row(ui.painter(), row_rect, state, shown.striped);
@@ -263,16 +268,12 @@ fn cell(ui: &Ui, shown: &Shown<'_>, (id, column): (u32, usize), state: RowState)
             painter.galley(at, galley, state.colours().1);
         }
         Cell::Missing => {
-            if let Some((name, galley)) = shown.laid.missing() {
+            if let Some(name) = shown.laid.missing() {
                 response.widget_info(|| WidgetInfo::selected(Role::Cell, true, active, &*name));
-                let size = galley.size();
-                let left_centre = pos2(inner.left(), inner.center().y);
-                if ui.is_rect_visible(Rect::from_min_size(left_centre, size)) {
-                    chip::paint(ui, left_centre, galley, Tone::Warning);
-                }
+                chip::show(ui, inner, &name, Tone::Warning);
             }
         }
     }
-    focus_inside(ui.painter(), rect, &response);
+    flieder_egui::ViewTheme::focus_inside(ui, &response);
     response
 }

@@ -88,9 +88,23 @@ pub(crate) fn display(bytes: &[u8]) -> ShownLine {
 /// Returns `text` as one line for display like [`display`], with each line feed as the escape
 /// `\n`, and cut after [`MAX_LINE_CHARS`] characters however long the text is.
 pub(crate) fn display_text(text: &str) -> ShownLine {
+    format_text(text, MAX_LINE_CHARS)
+}
+
+/// Escapes a selected value without eliding its tail.
+pub(crate) fn full_text(text: &str) -> String {
+    format_text(text, usize::MAX).text
+}
+
+/// Escapes control characters for display while preserving the original filesystem path.
+pub(crate) fn path(path: &std::path::Path) -> String {
+    full_text(&path.to_string_lossy())
+}
+
+fn format_text(text: &str, limit: usize) -> ShownLine {
     let mut shown = ShownLine::default();
     let mut characters = text.chars();
-    for character in characters.by_ref().take(MAX_LINE_CHARS) {
+    for character in characters.by_ref().take(limit) {
         if character == '\n' {
             let start = shown.text.len();
             shown.text.push_str("\\n");

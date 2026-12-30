@@ -95,6 +95,19 @@ pub(super) fn materials(
     )
 }
 
+/// Measures a disabled set in an isolated scope before placing the live groups.
+pub(super) fn width(ui: &mut Ui, draw: impl FnOnce(&mut Ui)) -> f32 {
+    let builder = egui::UiBuilder::new()
+        .id_salt("measure")
+        .sizing_pass()
+        .invisible()
+        .layout(egui::Layout::left_to_right(egui::Align::Center));
+    let mut sample = ui.new_child(builder);
+    sample.set_max_width(f32::INFINITY);
+    draw(&mut sample);
+    sample.min_rect().width().ceil()
+}
+
 #[cfg(test)]
 mod tests {
     use egui::Key;

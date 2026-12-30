@@ -84,8 +84,9 @@ mod tests {
             .iter()
             .map(|clipped| clipped.shape.clone())
             .filter(|shape| match shape {
-                Shape::Rect(rect) => is_ring(rect.stroke),
-                Shape::Circle(circle) => is_ring(circle.stroke),
+                Shape::Rect(rect) => {
+                    rect.stroke_kind == egui::StrokeKind::Outside && is_ring(rect.stroke)
+                }
                 _ => false,
             })
             .collect()
@@ -127,18 +128,24 @@ mod tests {
     }
 
     #[test]
-    fn checkboxes_and_radios_keep_focus_rings_and_only_krt_glows() {
+    fn shared_checkboxes_and_radios_draw_one_focus_indicator() {
         let mut checked = false;
         let shapes = focused("Option", move |ui| {
             checkbox(ui, &mut checked, "Option");
         });
         assert_eq!(shapes.len(), 1, "checkbox focus");
         let shapes = focused("Choice", |ui| {
-            radio(ui, false, "Choice", true);
+            radio(
+                ui,
+                "choice",
+                "Group",
+                false,
+                &[(false, "Choice".into(), true)],
+            );
         });
         assert_eq!(shapes.len(), 1, "radio focus");
 
-        for (design, expected) in [(Design::Flieder, 0), (Design::Krt, 1)] {
+        for (design, expected) in [(Design::Flieder, 0), (Design::Krt, 0)] {
             let mut checked = false;
             let on_checkbox = blooms(
                 move |ui| {
@@ -149,7 +156,13 @@ mod tests {
             );
             let on_radio = blooms(
                 |ui| {
-                    radio(ui, false, "Choice", true);
+                    radio(
+                        ui,
+                        "choice",
+                        "Group",
+                        false,
+                        &[(false, "Choice".into(), true)],
+                    );
                 },
                 "Choice",
                 design,
@@ -160,7 +173,7 @@ mod tests {
     }
 
     #[test]
-    fn a_focused_link_rings_square() {
+    fn a_focused_link_uses_the_shared_control_radius() {
         let shapes = focused("Docs", |ui| {
             link(ui, "Docs", "https://example.invalid");
         });
@@ -171,7 +184,12 @@ mod tests {
         });
         assert_eq!(
             corner.map(|corner| (corner.nw, corner.ne, corner.sw, corner.se)),
-            Some((0, 0, 0, 0)),
+            Some((
+                RADIUS_CONTROL_POINTS,
+                RADIUS_CONTROL_POINTS,
+                RADIUS_CONTROL_POINTS,
+                RADIUS_CONTROL_POINTS
+            )),
             "corner"
         );
     }

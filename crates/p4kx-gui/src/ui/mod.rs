@@ -74,6 +74,7 @@ mod folder_conversion_outcome;
 mod game_running;
 mod hex_view;
 mod image_preview;
+mod indexed;
 mod licence;
 mod list_footer;
 mod localization;
@@ -99,6 +100,7 @@ mod preview_tab;
 mod query;
 mod query_editor;
 mod query_table;
+mod reading;
 mod record_export;
 mod record_export_outcome;
 mod record_fields;
@@ -114,6 +116,7 @@ mod record_search;
 mod record_tree;
 mod record_value;
 mod regions;
+mod report;
 mod search;
 mod segments;
 mod setup_windows;
@@ -140,6 +143,7 @@ mod table_name;
 mod tags;
 mod tags_cache;
 mod tags_table;
+mod task;
 mod tree;
 mod ui_tab;
 mod ui_tab_detail;
@@ -150,6 +154,7 @@ mod ui_tab_variables;
 mod viewer_input;
 mod warning_notice;
 mod work_scroll;
+mod work_tabs;
 mod wrapped_actions;
 mod xml_preview;
 mod xml_view;
@@ -159,17 +164,14 @@ use std::path::PathBuf;
 use egui::{CentralPanel, Panel, Rect, Ui, pos2};
 
 use crate::theme::desktop::STATUS_HEIGHT;
-use crate::widgets::{frames, tab};
+use crate::widgets::frames;
 
 pub use dialog::Dialog;
 pub(crate) use output_target::show as output_target;
 pub(crate) use picker_failure::show as picker_failure;
 pub use regions::{Regions, regions};
 
-use crate::{
-    CharacterText, ComparisonText, ContentSearchText, EntityText, LocalizationText, Model,
-    QueryText, SoundsText, TagsText, Text, UiText, WorkTab,
-};
+use crate::{Model, Text, WorkTab};
 
 /// What the window asks of its host after a frame.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -242,6 +244,7 @@ pub(crate) fn show_with_output_target(
         .frame(frames::canvas())
         .show(ui, |ui| work_surface(ui, model, &mut requests));
     wrapped_actions::settle(ui.ctx());
+    status::confirmations(ui, model);
     if !target_open {
         setup_windows::show(ui, model, &mut requests);
     }
@@ -307,14 +310,23 @@ fn poll_background(ui: &Ui, model: &mut Model) {
 
 fn work_surface(ui: &mut Ui, model: &mut Model, requests: &mut Requests) {
     let before = ui.available_rect_before_wrap();
-    work_tabs(ui, model);
+    let workspace = model.texts().get(Text::Workspace);
+    work_tabs::show(ui, model, &workspace);
     let tabs = Rect::from_min_max(
         before.min,
         pos2(before.max.x, ui.available_rect_before_wrap().min.y),
     );
     regions::record(ui.ctx(), |regions| regions.tabs = Some(tabs));
-    work_scroll::show(ui, entities::minimum_height(ui, model), |ui| {
-        frames::inset().show(ui, |ui| work_panels(ui, model, requests));
+    let minimum = if model.work_tab() == WorkTab::Archive && model.browser().is_some() {
+        browse_panels::minimum_height(ui, model)
+    } else {
+        entities::minimum_height(ui, model)
+    };
+    let panel = ui.make_persistent_id(("work-panel", model.work_tab()));
+    flieder_egui::navigation::tab_panel(ui, panel, &workspace, |ui| {
+        work_scroll::show(ui, minimum, |ui| {
+            frames::inset().show(ui, |ui| work_panels(ui, model, requests));
+        });
     });
 }
 
@@ -337,48 +349,6 @@ fn work_panels(ui: &mut Ui, model: &mut Model, requests: &mut Requests) {
         return;
     }
     browse_panels::show(ui, model);
-}
-
-const WORK_TABS: [(WorkTab, Text); 10] = [
-    (
-        WorkTab::Archive,
-        Text::Comparison(ComparisonText::TabArchive),
-    ),
-    (
-        WorkTab::Comparison,
-        Text::Comparison(ComparisonText::TabComparison),
-    ),
-    (WorkTab::Query, Text::Query(QueryText::Tab)),
-    (
-        WorkTab::Localization,
-        Text::Localization(LocalizationText::Tab),
-    ),
-    (WorkTab::Tags, Text::Tags(TagsText::Tab)),
-    (WorkTab::Search, Text::ContentSearch(ContentSearchText::Tab)),
-    (WorkTab::Entities, Text::Entity(EntityText::Tab)),
-    (WorkTab::Sounds, Text::Sounds(SoundsText::Tab)),
-    (WorkTab::Characters, Text::Character(CharacterText::Tab)),
-    (WorkTab::Ui, Text::Ui(UiText::Tab)),
-];
-
-fn work_tabs(ui: &mut Ui, model: &mut Model) {
-    let file = model.is_dataforge_file();
-    let offered: Vec<_> = WORK_TABS
-        .iter()
-        .filter(|(tab, _)| !(file && tab.needs_entries()))
-        .collect();
-    let labels: Vec<String> = offered
-        .iter()
-        .map(|(_, text)| model.texts().get(*text))
-        .collect();
-    let current = offered
-        .iter()
-        .position(|(tab, _)| *tab == model.work_tab())
-        .unwrap_or(0);
-    if let Some((tab, _)) = tab::tab_bar(ui, &labels, current).and_then(|index| offered.get(index))
-    {
-        model.set_work_tab(*tab);
-    }
 }
 
 /// Starts opening the Archive at `path`, repainting the window once it is open.

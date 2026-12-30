@@ -9,7 +9,7 @@ use crate::cataloging::{TestResult, files_in, makers, opened, unreadable};
 use crate::waiting::{RunQuiet, wait_for};
 
 use egui::accesskit::Role;
-use egui_kittest::kittest::Queryable;
+use egui_kittest::kittest::{NodeT, Queryable};
 use p4kx_gui::ui::Dialog;
 use p4kx_gui::{BASETOOL_CATALOG_FILE, CatalogExportStage, CatalogExportStatus};
 
@@ -79,8 +79,12 @@ fn the_progress_window_names_the_basetool_catalog_and_its_cancel() -> TestResult
         })
     })?;
 
-    harness.get_by_label("Creating the Basetool catalog");
-    harness.get_by_label("Building the Basetool catalog…");
+    harness.get_by_role_and_label(Role::Window, "Creating the Basetool catalog");
+    let status = harness.get_by_role_and_label(Role::Status, "Creating the Basetool catalog");
+    assert_eq!(
+        status.accesskit_node().data().value(),
+        Some("Building the Basetool catalog…")
+    );
     harness
         .get_by_role_and_label(Role::Button, "Cancel")
         .click();

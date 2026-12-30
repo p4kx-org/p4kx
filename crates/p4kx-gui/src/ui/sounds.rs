@@ -251,8 +251,11 @@ fn sounds(ui: &mut Ui, model: &Model, list: &SoundList) -> Option<DetailAction> 
         ],
     );
     let proof = origins::proof(tab);
-    let heading = padded(ui, plain(heading, FS_SM, Weight::Bold).color(ink::text()));
-    origins::heading(heading, texts, proof);
+    ui.horizontal_wrapped(|ui| {
+        let heading = padded(ui, plain(heading, FS_SM, Weight::Bold).color(ink::text()));
+        origins::heading(heading, texts, proof);
+        origins::details(ui, texts, tab, list);
+    });
     origins::broken_links(ui, texts, list, proof);
     if list.variants.is_empty() {
         message(ui, texts.get(SoundsText::NoVariants), ink::muted());

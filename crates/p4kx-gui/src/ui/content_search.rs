@@ -6,9 +6,9 @@ use std::sync::Arc;
 use egui::{Align, Frame, Galley, Key, Label, Layout, Margin, Ui, vec2};
 use p4kx_search::Source;
 
-use super::content_search_notes::{Body, Finished, Notes, SOURCES, labelled};
+use super::content_search_notes::{Body, Finished, Notes, SOURCES};
 use super::content_search_rows;
-use super::search::field_response;
+use super::search::{self, Search};
 use super::{empty, list_footer};
 use crate::theme::desktop::{SPINNER, SPINNER_INLINE, TOOLBAR_PADDING};
 use crate::theme::tokens::SPACE_6;
@@ -72,20 +72,30 @@ fn toolbar(ui: &mut Ui, model: &mut Model, notes: &Notes) {
     let mut start = false;
     let mut stop = false;
     ui.horizontal(|ui| {
-        let label = labelled(ui, &notes.label);
+        let tab = model.content_search();
+        let results = match tab.status() {
+            crate::ContentSearchStatus::Finished(result) => {
+                search::shown(model.texts(), result.len(tab.shown()))
+            }
+            _ if running => model.texts().get(ContentSearchText::Searching),
+            _ => String::new(),
+        };
+        let search = Search::new(
+            "content-search",
+            model.texts(),
+            &notes.label,
+            &notes.hint,
+            &results,
+        );
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             if running {
-                let (name, galley) = &notes.cancel;
-                let laid = (&**name, Arc::clone(galley));
-                stop = button::button_laid(ui, (Kind::Ghost, Size::Normal), laid, true).clicked();
+                stop = button::button(ui, Kind::Ghost, Size::Normal, &notes.cancel, true).clicked();
             } else {
-                let (name, galley) = &notes.run;
-                let laid = (&**name, Arc::clone(galley));
-                start = button::button_laid(ui, (Kind::Cta, Size::Normal), laid, enabled).clicked();
+                start = button::button(ui, Kind::Cta, Size::Normal, &notes.run, enabled).clicked();
             }
             ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                 let text = model.content_search_mut().text_mut();
-                let response = field_response(ui, text, &notes.hint, label.id);
+                let response = search.show(ui, text, None);
                 start |= !running
                     && response.lost_focus()
                     && ui.input(|input| input.key_pressed(Key::Enter));
@@ -173,10 +183,9 @@ fn alert(ui: &mut Ui, finished: &Finished) -> Option<Action> {
             for galley in &finished.notes {
                 show_galley(ui, galley, true);
             }
-            if let Some((galley, (name, label))) = &finished.key {
+            if let Some((galley, name)) = &finished.key {
                 show_galley(ui, galley, true);
-                let laid = (&**name, Arc::clone(label));
-                let button = button::button_laid(ui, (Kind::Ghost, Size::Compact), laid, true);
+                let button = button::button(ui, Kind::Ghost, Size::Compact, name, true);
                 if button.clicked() {
                     action = Some(Action::EnterKey);
                 }

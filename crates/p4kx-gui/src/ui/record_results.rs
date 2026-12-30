@@ -5,20 +5,18 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use egui::{
-    Color32, CornerRadius, Galley, Id, Rect, Response, Role, ScrollArea, Sense, Ui, Vec2,
-    WidgetInfo, pos2, vec2,
+    Color32, CornerRadius, Galley, Id, Rect, Role, ScrollArea, Sense, Ui, WidgetInfo, pos2, vec2,
 };
 
 use super::dataforge_summary::COLUMNS;
 use super::record_tree::status_code;
-use super::search::eyebrow;
 use crate::texts::RecordSearchText;
 use crate::theme::desktop::{
     CELL_PADDING_X, ROW_FONT, TABLE_HEAD_SIZE, TABLE_HEAD_TRACKING, row_height,
 };
 use crate::theme::ink;
 use crate::theme::tokens::{FS_XS, Weight};
-use crate::widgets::rows::{RowState, focus_inside, paint_divider, paint_row, row_weight};
+use crate::widgets::rows::{RowState, paint_divider, paint_row, row_weight};
 use crate::widgets::text::{caps, line, paint_left, plain};
 use crate::widgets::tooltip;
 use crate::{Browser, Language, RecordId, RecordInfo, RecordNodeKind, RecordTree, Texts};
@@ -55,7 +53,6 @@ type Labelled = (String, Arc<Galley>);
 #[derive(Default)]
 struct Cache {
     key: Option<Key>,
-    label: Option<Labelled>,
     hint: Option<Arc<str>>,
     heads: Vec<Labelled>,
     cells: HashMap<(RecordId, u8, bool), Arc<Galley>>,
@@ -88,7 +85,6 @@ impl Laid {
             let text = std::mem::take(&mut cache.text);
             *cache = Cache {
                 key: Some(key),
-                label: Some(label(ui, texts)),
                 hint: Some(texts.get(RecordSearchText::Hint).into()),
                 heads: heads(ui, texts, cell_width(key.width)),
                 cells: HashMap::new(),
@@ -102,20 +98,6 @@ impl Laid {
 
     fn lock(&self) -> MutexGuard<'_, Cache> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
-    /// Shows the label of the search field, named by its Fluent text.
-    pub(super) fn show_label(&self, ui: &mut Ui) -> Response {
-        let cache = self.lock();
-        let Some((name, galley)) = &cache.label else {
-            return ui.allocate_response(Vec2::ZERO, Sense::hover());
-        };
-        let (rect, response) = ui.allocate_exact_size(galley.size(), Sense::hover());
-        response.widget_info(|| WidgetInfo::labeled(Role::Label, true, name));
-        ui.painter()
-            .galley(rect.min, Arc::clone(galley), ink::muted());
-        drop(cache);
-        response
     }
 
     /// Returns the placeholder of the search field.
@@ -163,12 +145,6 @@ impl Laid {
 
 fn cell_width(width: f32) -> f32 {
     2.0f32.mul_add(-CELL_PADDING_X, width / 3.0).max(0.0)
-}
-
-fn label(ui: &Ui, texts: &Texts) -> Labelled {
-    let name = texts.get(RecordSearchText::Label);
-    let galley = line(ui, eyebrow(&name), f32::INFINITY);
-    (name, galley)
 }
 
 fn heads(ui: &Ui, texts: &Texts, width: f32) -> Vec<Labelled> {
@@ -281,7 +257,7 @@ impl Row<'_> {
         response.widget_info(|| {
             WidgetInfo::selected(Role::Button, true, self.active, self.record.name())
         });
-        focus_inside(ui.painter(), rect, &response);
+        flieder_egui::ViewTheme::focus_inside(ui, &response);
         tooltip::hover(response, |ui| {
             tooltip::line(ui, self.record.name());
             tooltip::line(ui, self.record.type_name());

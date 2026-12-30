@@ -5,11 +5,19 @@ use egui::{Context, FontFamily, TextStyle, Theme};
 
 use super::tokens::{CORNER_BOX, CORNER_TILE, RADIUS_SM, RADIUS_SM_POINTS};
 use super::{Design, apply, fonts, palette, style};
-use flieder_egui::design::{Density, Mode};
+use flieder_egui::appearance::colour;
+use flieder_egui::design::{Density, Mode, Palette};
 use flieder_egui::typography;
 
 fn krt() -> egui::Style {
-    super::styled(Design::Krt, Mode::Dark, Density::Comfortable, false).0
+    super::styled(
+        Design::Krt,
+        Mode::Dark,
+        Density::Comfortable,
+        false,
+        flieder_egui::system::Settings::default(),
+    )
+    .0
 }
 
 #[test]
@@ -197,7 +205,7 @@ fn applying_the_theme_keeps_the_window_dark_on_a_light_system() {
     assert_eq!(ctx.theme(), Theme::Dark, "dark");
     assert_eq!(
         ctx.style_of(ctx.theme()).visuals.panel_fill,
-        egui::Color32::from_rgb(0x14, 0x12, 0x1B),
+        colour(Palette::brand(Mode::Dark).canvas),
         "Flieder Dark"
     );
 }

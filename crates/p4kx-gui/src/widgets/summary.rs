@@ -5,14 +5,18 @@ use std::sync::Arc;
 
 use egui::{Galley, Rect, Role, Sense, Stroke, StrokeKind, Ui, WidgetInfo, pos2, vec2};
 
+use crate::{Text, Texts};
+use flieder_egui::design::ControlRole;
+use flieder_egui::{Action, ControlLayout, feedback};
+
 use super::chip::{self, Tone};
 use super::frames::accent_edge;
 use super::rows::chevron;
 use super::text::{caps, line, paint_left, plain};
 use crate::theme::desktop::{
-    ACCENT_BAR, CHEVRON, CHIP_PADDING_X, CHIP_PADDING_Y, FACT_KEY_GAP, FACT_KEY_SIZE,
-    FACT_KEY_TRACKING, FACT_VALUE_MIN_CHARS, FACT_VALUE_SIZE, FACTS_GAP, FACTS_PADDING_X,
-    FACTS_PADDING_Y, KPI_PADDING_X, KPI_PADDING_Y, KPI_VALUE_SIZE,
+    ACCENT_BAR, CHEVRON, FACT_KEY_GAP, FACT_KEY_SIZE, FACT_KEY_TRACKING, FACT_VALUE_MIN_CHARS,
+    FACT_VALUE_SIZE, FACTS_GAP, FACTS_PADDING_X, FACTS_PADDING_Y, KPI_PADDING_X, KPI_PADDING_Y,
+    KPI_VALUE_SIZE,
 };
 use crate::theme::ink;
 use crate::theme::tokens::{CORNER_SM, CORNER_TILE, RADIUS_SM, SPACE_1, Weight};
@@ -129,25 +133,69 @@ impl FactsStrip {
         FACTS_PADDING_X + facts
     }
 
-    /// Shows the facts as a `.facts-bar` across the available width and returns its rectangle.
-    ///
-    /// A value that does not fit is cut with an ellipsis, and the facts after the last that fits
-    /// are left out with an ellipsis ending the bar, so nothing is painted outside it.
-    pub(crate) fn show(&self, ui: &mut Ui) -> Rect {
-        let (rect, response) =
-            ui.allocate_exact_size(vec2(ui.available_width(), self.height), Sense::hover());
-        response.widget_info(|| WidgetInfo::labeled(Role::Label, true, &self.label));
+    pub(crate) fn show(&self, ui: &mut Ui, texts: &Texts) -> Rect {
+        self.show_with(ui, texts, false, |_| {})
+    }
+
+    /// The detail action exposes hidden values and optional field origins without hovering.
+    pub(crate) fn show_with(
+        &self,
+        ui: &mut Ui,
+        texts: &Texts,
+        sources: bool,
+        details: impl FnOnce(&mut Ui),
+    ) -> Rect {
+        let width = ui.available_width();
+        let overflow = sources || self.width() - FACTS_GAP + FACTS_PADDING_X > width;
+        let height = if overflow {
+            self.height.max(2.0f32.mul_add(
+                SPACE_1,
+                ControlLayout::new(ui, ControlRole::Toolbar).minimum.y,
+            ))
+        } else {
+            self.height
+        };
+        let (id, rect) = ui.allocate_space(vec2(width, height));
         paint_bar(ui, rect);
-        let limit = rect.right() - FACTS_PADDING_X;
+        let mut limit = rect.right() - FACTS_PADDING_X;
+        if overflow {
+            let title = texts.get(Text::PreviewFacts);
+            let action = Action::toolbar(id.with("all"), "…").accessible_name(&title);
+            let inset = rect.shrink(SPACE_1);
+            let start = (inset.right() - action.width(ui).ceil()).max(inset.left());
+            let mut slot = ui.new_child(
+                egui::UiBuilder::new()
+                    .max_rect(inset.with_min_x(start))
+                    .layout(egui::Layout::right_to_left(egui::Align::Center)),
+            );
+            let opener = slot.add(action);
+            limit = opener.rect.left() - FACT_KEY_GAP;
+            super::details::show(ui, texts, &opener, &title, |ui| {
+                for (index, (key, value)) in self.facts.iter().enumerate() {
+                    let property =
+                        feedback::Property::new(id.with(index), key.text(), Some(value.text()), "");
+                    let _ = property.show(ui);
+                }
+                if sources {
+                    ui.strong(texts.get(Text::FieldSources));
+                    details(ui);
+                }
+            });
+        }
+        let caption = rect.with_max_x(limit.max(rect.left()));
+        ui.interact(caption, id, Sense::hover())
+            .widget_info(|| WidgetInfo::labeled(Role::Label, true, &self.label));
+        self.paint(ui, rect, limit);
+        rect
+    }
+
+    fn paint(&self, ui: &Ui, rect: Rect, limit: f32) {
         let mut left = rect.left() + FACTS_PADDING_X;
         for (key, value) in &self.facts {
             let key_width = key.size().x;
             let after_key = left + key_width + FACT_KEY_GAP;
             let room = limit - after_key;
-            if room < FACT_VALUE_SIZE * FACT_VALUE_MIN_CHARS {
-                let more = line(ui, plain("…", FACT_VALUE_SIZE, Weight::Bold), f32::INFINITY);
-                let at = left.min(limit - more.size().x);
-                paint_left(ui, rect.with_min_x(at), more, ink::muted());
+            if room < value.size().x.min(FACT_VALUE_SIZE * FACT_VALUE_MIN_CHARS) {
                 break;
             }
             paint_left(ui, rect.with_min_x(left), Arc::clone(key), ink::muted());
@@ -160,16 +208,18 @@ impl FactsStrip {
             paint_left(ui, rect.with_min_x(after_key), value, ink::strong());
             left = after_key + value_width + FACTS_GAP;
         }
-        rect
     }
 }
 
 /// Shows a `.kpi-total` tile of `width` with the chip `label` in `tone` and the `value`.
 pub(crate) fn kpi_tile(ui: &mut Ui, label: &str, value: &str, tone: Tone, width: f32) {
-    let label_galley = chip::galley(ui, label);
+    let badge = chip::badge(label, tone);
     let value_galley = line(ui, plain(value, KPI_VALUE_SIZE, Weight::Bold), width);
-    let chip_height = 2.0f32.mul_add(CHIP_PADDING_Y, label_galley.size().y);
-    let chip_width = 2.0f32.mul_add(CHIP_PADDING_X, label_galley.size().x);
+    let chip_height = 2.0f32.mul_add(
+        ui.spacing().button_padding.y,
+        ui.text_style_height(&egui::TextStyle::Body),
+    );
+    let chip_width = badge.width(ui);
     let inline = ink::branded()
         && chip_width + value_galley.size().x + ink::gap() <= 2.0f32.mul_add(-KPI_PADDING_X, width);
     let content = if inline {
@@ -201,7 +251,7 @@ pub(crate) fn kpi_tile(ui: &mut Ui, label: &str, value: &str, tone: Tone, width:
                 inner.top() + chip_height / 2.0
             },
         ),
-        label_galley,
+        label,
         tone,
     );
     ui.painter().galley(
@@ -216,104 +266,4 @@ pub(crate) fn kpi_tile(ui: &mut Ui, label: &str, value: &str, tone: Tone, width:
         value_galley,
         ink::strong(),
     );
-}
-
-#[cfg(test)]
-mod tests {
-    use egui::epaint::Shape;
-    use egui_kittest::Harness;
-
-    use super::{FACTS_PADDING_X, Fact, FactsStrip};
-
-    const WIDTH: f32 = 200.0;
-
-    fn texts(shape: &Shape, found: &mut Vec<(String, f32)>) {
-        match shape {
-            Shape::Text(text) => {
-                let rect = text.galley.rect.translate(text.pos.to_vec2());
-                found.push((text.galley.text().to_owned(), rect.right()));
-            }
-            Shape::Vec(shapes) => shapes.iter().for_each(|one| texts(one, found)),
-            _ => {}
-        }
-    }
-
-    fn painted(facts: &[Fact<'_>]) -> Vec<(String, f32)> {
-        let mut harness = Harness::builder()
-            .with_context_setup(crate::theme::apply)
-            .with_size([WIDTH, 60.0])
-            .build_ui(|ui| {
-                FactsStrip::lay_out(ui, facts).show(ui);
-            });
-        harness.run_steps(2);
-        let mut found = Vec::new();
-        for clipped in &harness.output().shapes {
-            texts(&clipped.shape, &mut found);
-        }
-        found
-    }
-
-    #[test]
-    fn a_long_value_is_cut_and_the_facts_after_it_are_left_out_with_an_ellipsis() {
-        let found = painted(&[
-            Fact {
-                key: "Alpha",
-                value: "a value far too long to fit into the narrow bar",
-            },
-            Fact {
-                key: "Beta",
-                value: "1",
-            },
-            Fact {
-                key: "Gamma",
-                value: "2",
-            },
-        ]);
-
-        assert!(
-            found
-                .iter()
-                .any(|(text, right)| text.starts_with("a value") && *right > WIDTH / 2.0),
-            "the value is shown, cut to the room there is: {found:?}"
-        );
-        assert!(
-            found.iter().any(|(text, _)| text == "…"),
-            "the bar ends in an ellipsis: {found:?}"
-        );
-        assert!(
-            found
-                .iter()
-                .all(|(text, _)| !text.contains("Beta") && !text.contains("Gamma")),
-            "the later facts are left out: {found:?}"
-        );
-        assert!(
-            found
-                .iter()
-                .all(|(_, right)| *right <= WIDTH - FACTS_PADDING_X),
-            "nothing leaves the bar: {found:?}"
-        );
-    }
-
-    #[test]
-    fn facts_that_fit_are_all_shown_without_an_ellipsis() {
-        let found = painted(&[
-            Fact {
-                key: "Alpha",
-                value: "1",
-            },
-            Fact {
-                key: "Beta",
-                value: "2",
-            },
-        ]);
-
-        assert!(
-            found.iter().any(|(text, _)| text.contains("Beta")),
-            "both: {found:?}"
-        );
-        assert!(
-            found.iter().all(|(text, _)| !text.contains('…')),
-            "no ellipsis: {found:?}"
-        );
-    }
 }

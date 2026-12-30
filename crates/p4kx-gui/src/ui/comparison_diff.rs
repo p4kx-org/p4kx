@@ -35,7 +35,7 @@ enum Navigation {
 struct PaneTexts {
     key: Option<Id>,
     path: Option<Arc<Galley>>,
-    chip: Option<(Arc<Galley>, chip::Tone)>,
+    chip: Option<(String, chip::Tone)>,
     position: Option<Arc<Galley>>,
     previous: String,
     next: String,
@@ -90,8 +90,8 @@ fn navigation_width(ui: &Ui, cache: &PaneTexts) -> f32 {
         .position
         .as_ref()
         .map_or(0.0, |position| position.size().x + SPACE_2);
-    let buttons = button::width(ui, Size::Compact, &cache.previous)
-        + button::width(ui, Size::Compact, &cache.next);
+    let buttons =
+        button::toolbar_width(ui, &cache.previous) + button::toolbar_width(ui, &cache.next);
     position + SPACE_2 + buttons
 }
 
@@ -152,11 +152,9 @@ fn path_line(ui: &mut Ui, cache: &PaneTexts, diff: &EntryDiff) -> Option<Navigat
         ui.painter()
             .with_clip_rect(left)
             .galley(at, Arc::clone(&path), ink::text());
-        if let Some((galley, tone)) = cache.chip.clone() {
+        if let Some((label, tone)) = &cache.chip {
             let room = left.with_min_x(end + SPACE_2);
-            if room.width() > galley.size().x {
-                chip::paint(ui, pos2(room.left(), room.center().y), galley, tone);
-            }
+            chip::show(ui, room, label, *tone);
         }
     }
     navigation
@@ -203,7 +201,7 @@ fn heads(ui: &mut Ui, cache: &PaneTexts) {
     painter.rect_filled(rect, CornerRadius::ZERO, ink::bar());
     let rule = Rect::from_min_max(pos2(rect.left(), rect.bottom() - 2.0), rect.max);
     painter.rect_filled(rule, CornerRadius::ZERO, ink::accent());
-    let half = diff_rows::split(ui).unwrap_or_else(|| (rect.width() / 2.0).floor());
+    let half = (rect.width() / 2.0).floor();
     for (index, head) in heads.iter().enumerate() {
         let left = if index == 0 {
             rect.left()
@@ -245,7 +243,7 @@ impl PaneTexts {
                 plain(path.clone(), FS_XS, Weight::Regular),
                 f32::INFINITY,
             )),
-            chip: Some((chip::galley(ui, &texts.get(kind)), tone)),
+            chip: Some((texts.get(kind), tone)),
             position: position(ui, texts, diff),
             head_names: format!(
                 "{} {}",

@@ -140,9 +140,7 @@ fn a_picker_offers_the_channels_the_recent_archives_and_a_file() -> TestResult {
         .get_by_label("LIVE · Build 4.3.1.10203 [2026]")
         .click();
     harness.run_quiet();
-    harness.get_by_label("New Archive").click();
-    harness.run_quiet();
-    harness.get_by_label("Choose file…").click();
+    harness.get_by_label("New Archive · Choose file…").click();
     harness.run_quiet();
 
     assert_eq!(
@@ -204,9 +202,9 @@ fn typing_a_filter_narrows_the_list_and_the_counts() -> TestResult {
     let pair = pair()?;
     let mut harness = compared(&pair, Language::BritishEnglish)?;
 
-    harness.get_by_role(Role::TextInput).click();
+    harness.get_by_role(Role::SearchInput).click();
     harness.run_quiet();
-    harness.get_by_role(Role::TextInput).type_text("engine");
+    harness.get_by_role(Role::SearchInput).type_text("engine");
     settle(&mut harness, |model| {
         finished(model)
             && model

@@ -14,9 +14,9 @@ use p4kx_gui::{Language, Model, RowChange, WorkTab};
 use p4kx_testkit::TestEntry;
 
 fn type_search(harness: &mut egui_kittest::Harness<'_, Model>, text: &str) {
-    harness.get_by_role(Role::TextInput).click();
+    harness.get_by_role(Role::SearchInput).click();
     harness.run_steps(2);
-    harness.get_by_role(Role::TextInput).type_text(text);
+    harness.get_by_role(Role::SearchInput).type_text(text);
     harness.run_steps(3);
 }
 
@@ -111,7 +111,9 @@ fn selecting_an_entity_shows_its_loadout_tree_with_ports_and_attached_entities()
         "both ports"
     );
     assert!(
-        harness.query_by_label_contains("TEST_Gun_S2").is_some(),
+        harness
+            .query_by_role_and_label(Role::Label, "TEST_Gun_S2")
+            .is_some(),
         "the attached Entity is named"
     );
     assert!(harness.query_by_label("The default Loadout").is_some());
@@ -141,6 +143,37 @@ fn unchecking_a_port_leaves_its_branch_out_and_checking_it_again_takes_that_back
         .click();
     settle(&mut harness)?;
     assert!(harness.query_by_label("The default Loadout").is_some());
+    Ok(())
+}
+
+#[test]
+fn hiding_a_port_leaves_its_inclusion_neighbour_and_replacement_alone() -> TestResult {
+    let (_dir, mut harness) = opened(Language::BritishEnglish)?;
+    select(&mut harness, "TEST_Ship")?;
+    let before = ports(harness.state());
+    harness
+        .get_all_by_role_and_label(Role::Button, "Hide")
+        .next()
+        .ok_or("no hide action")?
+        .click_accesskit();
+    harness.run_steps(3);
+
+    let entities = harness.state().entities();
+    let view = entities.loadout().ok_or("missing Loadout")?.assembly();
+    assert!(view.is_hidden("hardpoint_weapon_nose"));
+    assert!(!view.is_hidden("hardpoint_relay"));
+    assert!(entities.replace().is_none());
+    assert_eq!(ports(harness.state()), before);
+
+    harness.get_by_role_and_label(Role::Button, "Show").focus();
+    harness.run_steps(2);
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(3);
+    let entities = harness.state().entities();
+    let view = entities.loadout().ok_or("missing Loadout")?.assembly();
+    assert!(!view.is_hidden("hardpoint_weapon_nose"));
+    assert!(entities.replace().is_none());
+    assert_eq!(ports(harness.state()), before);
     Ok(())
 }
 
@@ -196,7 +229,11 @@ fn a_replacement_offers_the_fitting_entities_first_and_marks_the_others() -> Tes
             .map(|(_, change)| *change),
         Some(RowChange::Replaced)
     );
-    assert!(harness.query_by_label_contains("TEST_Gun_S3").is_some());
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Label, "TEST_Gun_S3")
+            .is_some()
+    );
     Ok(())
 }
 

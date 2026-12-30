@@ -41,18 +41,6 @@ impl CompletionState {
             .map(|shown| (&shown.completion, shown.active))
     }
 
-    /// Returns how many bytes of every candidate name the user typed: the word before the
-    /// cursor without its backticks.
-    pub(crate) fn typed_len(&self) -> usize {
-        self.shown.as_ref().map_or(0, |shown| {
-            let start = shown.completion.replace().start;
-            shown
-                .text
-                .get(start..shown.cursor)
-                .map_or(0, |word| word.trim_matches('`').len())
-        })
-    }
-
     /// Returns a number that changes whenever the shown names do, not when only the active one
     /// moves.
     pub(crate) const fn generation(&self) -> u64 {
@@ -103,20 +91,6 @@ impl CompletionState {
             completion,
             active: 0,
         }));
-    }
-
-    /// Moves the active candidate by `steps`, wrapping around.
-    pub(crate) fn step(&mut self, steps: isize) {
-        let Some(shown) = &mut self.shown else {
-            return;
-        };
-        let len = shown.completion.candidates().len();
-        if len == 0 {
-            return;
-        }
-        let len = isize::try_from(len).unwrap_or(isize::MAX);
-        let active = isize::try_from(shown.active).unwrap_or(0);
-        shown.active = usize::try_from((active + steps).rem_euclid(len)).unwrap_or(0);
     }
 
     /// Chooses the candidate at `index` as the active one.

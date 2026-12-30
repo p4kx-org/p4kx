@@ -4,7 +4,7 @@
 use egui::{Align, Layout, Ui};
 use flieder_egui::i18n::FluentValue;
 
-use super::extraction::{POLICIES, folder_field, foot, group_label, number, refusal_notice};
+use super::extraction::{folder_field, foot, group_label, number, refusal_notice};
 use super::{Dialog, Requests};
 use crate::theme::desktop::MODAL_GROUP_GAP;
 use crate::widgets::button::{self, Kind, Size};
@@ -75,25 +75,13 @@ pub(super) fn setup(ui: &Ui, model: &mut Model, requests: &mut Requests) {
     }
 }
 
-#[expect(clippy::too_many_lines, reason = "one block per control of the form")]
 fn choices(ui: &mut Ui, texts: &Texts, setup: &mut SoundsExportSetup) -> Option<Action> {
     let mut action = None;
-    group_label(ui, &texts.get(T::ExportScope));
     let selected = setup.selected().map_or_else(
         || texts.get(T::ExportSelectedNone),
         |name| texts.format(T::ExportSelected, &[("name", name.to_owned().into())]),
     );
     let has_selection = setup.selected().is_some();
-    if toggle::radio(
-        ui,
-        setup.scope() == SoundsScope::Selected,
-        &selected,
-        has_selection,
-    )
-    .clicked()
-    {
-        setup.set_scope(SoundsScope::Selected);
-    }
     let all = texts.format(
         T::ExportAll,
         &[
@@ -104,22 +92,29 @@ fn choices(ui: &mut Ui, texts: &Texts, setup: &mut SoundsExportSetup) -> Option<
             ("number", number(texts, setup.all_len())),
         ],
     );
-    if toggle::radio(
+    let scopes = [
+        (SoundsScope::Selected, selected, has_selection),
+        (SoundsScope::All, all, setup.all_len() > 0),
+    ];
+    if let Some(scope) = toggle::radio(
         ui,
-        setup.scope() == SoundsScope::All,
-        &all,
-        setup.all_len() > 0,
-    )
-    .clicked()
-    {
-        setup.set_scope(SoundsScope::All);
+        "scope",
+        &texts.get(T::ExportScope),
+        setup.scope(),
+        &scopes,
+    ) {
+        setup.set_scope(scope);
     }
     ui.add_space(MODAL_GROUP_GAP);
-    group_label(ui, &texts.get(T::ExportFormat));
-    for (format, text) in FORMATS {
-        if toggle::radio(ui, setup.format() == format, &texts.get(text), true).clicked() {
-            setup.set_format(format);
-        }
+    let formats = FORMATS.map(|(key, text)| (key, texts.get(text), true));
+    if let Some(format) = toggle::radio(
+        ui,
+        "format",
+        &texts.get(T::ExportFormat),
+        setup.format(),
+        &formats,
+    ) {
+        setup.set_format(format);
     }
     ui.add_space(MODAL_GROUP_GAP);
     group_label(ui, &texts.get(ExtractionText::TargetHeading));
@@ -136,11 +131,8 @@ fn choices(ui: &mut Ui, texts: &Texts, setup: &mut SoundsExportSetup) -> Option<
     });
     refusal_notice(ui, texts, setup.refusal());
     ui.add_space(MODAL_GROUP_GAP);
-    group_label(ui, &texts.get(ExtractionText::PolicyHeading));
-    for (policy, text) in POLICIES {
-        if toggle::radio(ui, setup.policy() == policy, &texts.get(text), true).clicked() {
-            setup.set_policy(policy);
-        }
+    if let Some(policy) = super::extraction::conflict_policy(ui, texts, setup.policy()) {
+        setup.set_policy(policy);
     }
     action
 }

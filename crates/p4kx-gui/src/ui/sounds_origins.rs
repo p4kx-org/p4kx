@@ -18,20 +18,22 @@ pub(super) fn proof(tab: &SoundsTab) -> Option<&SoundListProvenance> {
 }
 
 pub(super) fn heading(response: Response, texts: &Texts, proof: Option<&SoundListProvenance>) {
-    tooltip::hover(response, |ui| {
-        row(
-            ui,
-            texts,
-            T::ColumnTrigger,
-            proof.map(|proof| &proof.trigger),
-        );
-        row(
-            ui,
-            texts,
-            T::ScrollVariants,
-            proof.map(|proof| &proof.variant_count),
-        );
-    });
+    tooltip::hover(response, |ui| heading_rows(ui, texts, proof));
+}
+
+fn heading_rows(ui: &mut Ui, texts: &Texts, proof: Option<&SoundListProvenance>) {
+    row(
+        ui,
+        texts,
+        T::ColumnTrigger,
+        proof.map(|proof| &proof.trigger),
+    );
+    row(
+        ui,
+        texts,
+        T::ScrollVariants,
+        proof.map(|proof| &proof.variant_count),
+    );
 }
 
 pub(super) fn variant(
@@ -40,27 +42,46 @@ pub(super) fn variant(
     proof: Option<&SoundListProvenance>,
     position: usize,
 ) {
+    tooltip::hover(response, |ui| variant_rows(ui, texts, proof, position));
+}
+
+fn variant_rows(ui: &mut Ui, texts: &Texts, proof: Option<&SoundListProvenance>, position: usize) {
     let found = proof.and_then(|proof| proof.variants().get(position));
-    tooltip::hover(response, |ui| {
-        for (label, field) in [
-            (
-                Text::from(T::ColumnEvent),
-                found.map(|source| &source.event),
-            ),
-            (T::ColumnWem.into(), found.map(|source| &source.wem_id)),
-            (T::ColumnSource.into(), found.map(|source| &source.kind)),
-            (
-                T::ColumnLanguage.into(),
-                found.map(|source| &source.language),
-            ),
-            (
-                T::ColumnSoundbank.into(),
-                found.map(|source| &source.soundbank_path),
-            ),
-            (ImageText::Size.into(), found.map(|source| &source.size)),
-            (T::ColumnState.into(), found.map(|source| &source.playable)),
-        ] {
-            row(ui, texts, label, field);
+    for (label, field) in [
+        (
+            Text::from(T::ColumnEvent),
+            found.map(|source| &source.event),
+        ),
+        (T::ColumnWem.into(), found.map(|source| &source.wem_id)),
+        (T::ColumnSource.into(), found.map(|source| &source.kind)),
+        (
+            T::ColumnLanguage.into(),
+            found.map(|source| &source.language),
+        ),
+        (
+            T::ColumnSoundbank.into(),
+            found.map(|source| &source.soundbank_path),
+        ),
+        (ImageText::Size.into(), found.map(|source| &source.size)),
+        (T::ColumnState.into(), found.map(|source| &source.playable)),
+    ] {
+        row(ui, texts, label, field);
+    }
+}
+
+pub(super) fn details(ui: &mut Ui, texts: &Texts, tab: &SoundsTab, list: &SoundList) {
+    let title = texts.get(Text::FieldSources);
+    let id = ui.make_persistent_id(("sound-sources", tab.sounds_serial()));
+    let opener = ui.add(flieder_egui::Action::link(id, &title));
+    crate::widgets::details::show(ui, texts, &opener, &title, |ui| {
+        let proof = proof(tab);
+        heading_rows(ui, texts, proof);
+        if let Some(position) = tab.selected_variant() {
+            variant_rows(ui, texts, proof, position);
+        }
+        for (index, link) in list.breaks.iter().enumerate() {
+            ui.label(crate::shown_line::full_text(&break_line(texts, link)));
+            link_rows(ui, texts, proof, index);
         }
     });
 }
@@ -90,23 +111,25 @@ pub(super) fn broken_links(
             };
             let text = break_line(texts, link);
             let response = list_row_response(ui, &text, None);
-            let found = proof.and_then(|proof| proof.breaks().get(at));
-            tooltip::hover(response, |ui| {
-                row(ui, texts, T::ColumnEvent, found.map(|source| &source.event));
-                row(
-                    ui,
-                    texts,
-                    T::ColumnSoundbank,
-                    found.map(|source| &source.soundbank),
-                );
-                row(
-                    ui,
-                    texts,
-                    T::ColumnState,
-                    found.map(|source| &source.reason),
-                );
-            });
+            tooltip::hover(response, |ui| link_rows(ui, texts, proof, at));
         },
+    );
+}
+
+fn link_rows(ui: &mut Ui, texts: &Texts, proof: Option<&SoundListProvenance>, at: usize) {
+    let found = proof.and_then(|proof| proof.breaks().get(at));
+    row(ui, texts, T::ColumnEvent, found.map(|source| &source.event));
+    row(
+        ui,
+        texts,
+        T::ColumnSoundbank,
+        found.map(|source| &source.soundbank),
+    );
+    row(
+        ui,
+        texts,
+        T::ColumnState,
+        found.map(|source| &source.reason),
     );
 }
 

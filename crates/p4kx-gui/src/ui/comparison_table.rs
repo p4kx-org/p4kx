@@ -11,7 +11,7 @@ use super::comparison_extraction;
 use super::comparison_list::{self, ListAction};
 use super::comparison_lists;
 use super::filter_text::filter_problem;
-use super::search::{eyebrow, filter_field};
+use super::search::Search;
 use super::{Dialog, Requests};
 use crate::theme::desktop::{SEARCH_WIDTH, TOOLBAR_PADDING};
 use crate::theme::ink;
@@ -58,10 +58,10 @@ pub(super) fn show(ui: &mut Ui, model: &mut Model, requests: &mut Requests) {
 #[derive(Clone, Default)]
 struct ToolbarCache {
     key: Option<Id>,
-    label: Option<Arc<Galley>>,
+    label: String,
     hint: String,
     save: String,
-    shown: Option<Arc<Galley>>,
+    shown: String,
     note: Option<Arc<Galley>>,
     extract: [String; 2],
     filter: String,
@@ -84,16 +84,11 @@ impl ToolbarCache {
         ));
         if cache.key != Some(key) {
             cache.key = Some(key);
-            cache.label = Some(line(
-                ui,
-                eyebrow(&texts.get(Text::SearchLabel)),
-                f32::INFINITY,
-            ));
+            cache.label = texts.get(Text::SearchLabel);
             cache.hint = texts.get(Text::SearchHint);
             cache.save = texts.get(ComparisonText::SaveReport);
             cache.extract = comparison_extraction::labels(texts, view);
-            let shown = plain(shown_note(texts, view), FS_XS, Weight::Regular);
-            cache.shown = Some(line(ui, shown.color(ink::muted()), f32::INFINITY));
+            cache.shown = shown_note(texts, view);
             cache.note = report_note(texts, view).map(|(note, colour)| {
                 let note = plain(note, FS_XS, Weight::Regular).color(colour);
                 line(ui, note, f32::INFINITY)
@@ -162,35 +157,29 @@ fn rows(ui: &mut Ui, model: &Model, cache: &mut ToolbarCache, saving: bool) -> P
     } else {
         0.0
     };
-    let shown = cache
-        .shown
-        .as_ref()
-        .map_or(0.0, |shown| shown.size().x + gap);
-    let rest = shown + button::width(ui, Size::Normal, &cache.save);
+    let rest = button::width(ui, Kind::Ghost, &cache.save);
     let mut pressed = Pressed::default();
     let mut inline = true;
     let problem = filter_problem(model.texts(), &cache.filter);
     ui.horizontal(|ui| {
-        let label = cache.label.clone().map(|label| ui.label(label));
-        let label = label.map_or_else(|| ui.next_auto_id(), |label| label.id);
         let beside = actions + gap + rest;
         inline = ui.available_width() - gap - beside >= SEARCH_WIDTH;
         let trail = if inline { beside } else { rest };
         let width = (ui.available_width() - gap - trail).max(SEARCH_WIDTH);
         let search = ControlLayout::new(ui, ControlRole::Search);
         ui.allocate_ui(vec2(width, search.minimum.y), |ui| {
-            pressed.filter_changed = filter_field(
-                ui,
-                &mut cache.filter,
-                (&cache.hint, label),
-                problem.as_deref(),
-            );
+            pressed.filter_changed = Search::new(
+                "comparison-filter",
+                model.texts(),
+                &cache.label,
+                &cache.hint,
+                &cache.shown,
+            )
+            .show(ui, &mut cache.filter, problem.as_deref())
+            .changed();
         });
         if inline && entries {
             pressed.extract = comparison_extraction::actions(ui, model, &cache.extract);
-        }
-        if let Some(shown) = cache.shown.clone() {
-            ui.label(shown);
         }
         pressed.save = button::button(
             ui,

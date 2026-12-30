@@ -27,7 +27,7 @@ fn start_is_inside(language: Language, size: [f32; 2], entry: &str, start: &str)
         );
     harness.run_quiet();
     harness
-        .get_by_role_and_label(Role::Button, "Export")
+        .get_by_role_and_label(Role::MenuItem, "Export")
         .click();
     harness.run_quiet();
     harness.get_by_label(entry).click();

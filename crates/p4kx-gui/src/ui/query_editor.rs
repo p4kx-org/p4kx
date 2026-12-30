@@ -2,234 +2,204 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use std::ops::Range;
-use std::sync::Arc;
 
-use egui::text::{CCursor, CCursorRange, CharIndex, LayoutJob, TextFormat};
-use egui::text_edit::{TextEditOutput, TextEditState};
-use egui::{
-    Event, EventFilter, Frame, Galley, Id, InputState, Key, LayerId, Margin, Modifiers, PopupKind,
-    Rect, Response, ScrollArea, Stroke, SurrenderFocusOn, TextBuffer, TextEdit, Ui, vec2,
-};
+use egui::text::{CCursor, CCursorRange, CharIndex};
+use egui::text_edit::TextEditState;
+use egui::{Id, Key, KeyboardShortcut, Modifiers, PopupKind, ScrollArea, SurrenderFocusOn, Ui};
+use flieder_egui::feedback::Bounded;
+use flieder_egui::inputs::{Completion, Proposition, Suggestions};
 
-use crate::query::CompletionState;
-use crate::theme::desktop::{
-    ALERT_DANGER_FILL, ERROR_UNDERLINE, QUERY_EDITOR_MAX_ROWS, QUERY_EDITOR_ROWS,
-    TEXTAREA_LINE_HEIGHT, TEXTAREA_PADDING_X, TEXTAREA_PADDING_Y,
-};
-use crate::theme::ink;
-use crate::theme::tokens::{FS_BODY, Weight, font};
-use crate::ui::shortcuts::RUN_QUERY;
-use crate::widgets::field;
-use crate::widgets::frames::px;
-use crate::widgets::text::plain;
+use super::extraction::number;
+use crate::query::{CompletionState, Trigger};
+use crate::theme::desktop::{QUERY_EDITOR_MAX_ROWS, TEXTAREA_PADDING_Y};
+use crate::{Model, QueryText, Texts};
 
-/// What the user did in the editor this frame.
-#[derive(Debug, Clone)]
-pub(super) struct Edited {
-    /// The text changed by typing.
-    pub(super) changed: bool,
-    /// The run shortcut asked to run the Query.
-    pub(super) submitted: bool,
-    /// Ctrl+Space asked for the names at the cursor.
-    pub(super) asked: bool,
-    /// The byte offset of the cursor while the editor has focus.
-    pub(super) cursor: Option<usize>,
-    /// Where the cursor stands on screen, the anchor of the completion list.
-    pub(super) caret: Option<Rect>,
-    /// The editor's response.
-    pub(super) response: Response,
-}
-
-/// The last laid-out text, kept until the text, the mark, the width or the scale change.
-#[derive(Clone, Default)]
-struct Laid {
-    text: String,
-    mark: Option<Range<usize>>,
-    width: u32,
-    layout: ink::LayoutKey,
-    galley: Option<Arc<Galley>>,
-}
-
-/// The id of the editor.
 pub(super) fn editor_id() -> Id {
-    Id::unique("p4kx-query-editor")
+    crate::widgets::field::editor_id(Id::unique("p4kx-query"))
 }
 
-/// The id of the completion list of the editor.
-pub(super) fn popup_id() -> Id {
-    editor_id().with("completion")
+fn summary(texts: &Texts, completion: &CompletionState) -> String {
+    let Some((shown, _)) = completion.shown() else {
+        return String::new();
+    };
+    if shown.more() > 0 {
+        texts.format(
+            QueryText::CompletionMore,
+            &[
+                ("count", shown.more().into()),
+                ("number", number(texts, shown.more())),
+            ],
+        )
+    } else {
+        super::search::shown(texts, shown.candidates().len())
+    }
 }
 
-/// Shows the Query editor, a `textarea` labelled by `label`, with the bytes `mark` of the text
-/// underlined as an error; the run shortcut submits the Query. While the
-/// completion list is open, the arrow keys move in it, Enter and Tab accept and Escape closes
-/// it.
-pub(super) fn show(
-    ui: &mut Ui,
-    (text, completion): (&mut String, &mut CompletionState),
-    (hint, label): (&str, Id),
-    mark: Option<&Range<usize>>,
-) -> Edited {
-    let open = completion.shown().is_some();
-    let (submitted, asked) = keys(ui, completion, text);
-    let (on_popup, surrender) = hold_focus_on_popup(ui, open);
-    let bloom = field::bloom_slot(ui);
-    let open = completion.shown().is_some();
-    let output = text_area(ui, text, hint, mark, open);
+/// Resolves completion keys in the same schema generation that supplied their names.
+pub(super) fn show(ui: &mut Ui, model: &mut Model, label: &str, hint: &str) -> bool {
+    let id = Id::unique("p4kx-query");
+    let editor = editor_id();
+    let focused = ui.memory(|m| m.has_focus(editor));
+    let asked = focused
+        && ui.input_mut(|input| {
+            input.consume_shortcut(&KeyboardShortcut::new(Modifiers::COMMAND, Key::Space))
+        });
+    let status = summary(model.texts(), model.query().completion());
+    let (text, list) = model.query_mut().editing();
+    let generation = list.generation();
+    let labels = descriptions(list);
+    let items: Vec<_> = labels
+        .iter()
+        .enumerate()
+        .map(|(index, label)| Proposition::new((generation, index), label))
+        .collect();
+    let enter = ui.input(|i| i.key_pressed(Key::Enter) && i.modifiers.is_none());
+    let before = Id::unique(&*text);
+    let intent = suggest(ui, id, label, text, &items, &status);
+    let changed = before != Id::unique(&*text);
+    let Some(response) = ui.ctx().read_response(editor) else {
+        return false;
+    };
+    let expanded = response.has_focus() && !items.is_empty() && intent.is_none();
     ui.ctx()
-        .options_mut(|options| options.input_options.surrender_focus_on = surrender);
-    let response = output.response.response.clone().labelled_by(label);
-    if response.has_focus() {
-        field::paint_bloom(ui, bloom, response.rect);
+        .accesskit_node_builder(editor, |node| node.set_expanded(expanded));
+    if text.is_empty() {
+        response.clone().on_hover_text(hint);
     }
-    let char_cursor = output
-        .cursor_range
-        .filter(|_| response.has_focus())
-        .map(|range| range.primary);
-    let caret = char_cursor.map(|cursor| {
-        output
-            .galley
-            .pos_from_cursor(cursor)
-            .translate(output.galley_pos.to_vec2())
-    });
-    let cursor = char_cursor.map(|cursor| byte_of(text, cursor.index.0));
-    if !response.has_focus() && !on_popup {
-        completion.close();
-    }
-    Edited {
-        changed: response.changed(),
-        submitted,
-        asked,
-        cursor,
-        caret,
-        response,
-    }
-}
-
-/// Returns whether the run and completion shortcuts were pressed, consuming handled keys.
-fn keys(ui: &Ui, completion: &mut CompletionState, text: &mut String) -> (bool, bool) {
-    if !ui.memory(|memory| memory.has_focus(editor_id())) {
-        return (false, false);
-    }
-    let open = completion.shown().is_some();
-    let (mut submitted, mut asked, mut accepted) = (false, false, None);
-    ui.input_mut(|input| {
-        submitted = input.consume_shortcut(&RUN_QUERY);
-        asked = input.consume_key(Modifiers::COMMAND, Key::Space);
-        if open {
-            accepted = popup_keys(input, completion, text);
+    match intent {
+        Some(Completion::Submit) => {
+            list.close();
+            return true;
         }
-    });
-    if let Some(end) = accepted {
-        place_cursor(ui.ctx(), text, end);
+        Some(Completion::Dismiss) => {
+            list.dismiss();
+            return false;
+        }
+        Some(Completion::Accept((version, index))) if generation == version && !changed => {
+            list.choose(index);
+            let line_break = enter && list.active_is_written(text);
+            if let Some(mut end) = list.accept(text) {
+                if line_break {
+                    text.insert(end, '\n');
+                    end += 1;
+                }
+                place_cursor(ui.ctx(), text, end);
+                response.request_focus();
+                ui.ctx().request_repaint();
+            }
+            return false;
+        }
+        _ => {}
     }
-    (submitted, asked)
+    if !response.has_focus() {
+        list.close();
+        return false;
+    }
+    refresh(ui, model, &response, asked, changed, generation);
+    false
 }
 
-/// Keeps the editor focused while the pointer is on the open completion list, so a click on
-/// it lands; returns whether it is there and the setting to restore after the editor.
-fn hold_focus_on_popup(ui: &Ui, open: bool) -> (bool, SurrenderFocusOn) {
-    let popup_layer = LayerId::new(PopupKind::Popup.order(), popup_id());
-    let on_popup = open
+fn descriptions(list: &CompletionState) -> Vec<String> {
+    list.shown()
+        .into_iter()
+        .flat_map(|(shown, _)| shown.candidates())
+        .map(|candidate| {
+            let mut label = crate::shown_line::full_text(candidate.name());
+            if let Some(detail) = candidate.detail() {
+                label.push_str(" · ");
+                label.push_str(&crate::shown_line::full_text(detail));
+            }
+            label
+        })
+        .collect()
+}
+
+fn suggest(
+    ui: &mut Ui,
+    id: Id,
+    label: &str,
+    text: &mut String,
+    items: &[Proposition<'_, (u64, usize)>],
+    status: &str,
+) -> Option<Completion<(u64, usize)>> {
+    let rows = f32::from(u16::try_from(QUERY_EDITOR_MAX_ROWS).unwrap_or(u16::MAX));
+    let height = ui
+        .text_style_height(&egui::TextStyle::Body)
+        .mul_add(rows, 2.0 * TEXTAREA_PADDING_Y);
+    // egui resolves focus before the suggestion can accept the click.
+    let popup = egui::LayerId::new(PopupKind::Popup.order(), id.with("popup"));
+    let on_popup = !items.is_empty()
+        && ui.input(|input| input.pointer.any_pressed() || input.pointer.any_click())
         && ui
             .ctx()
             .pointer_interact_pos()
             .and_then(|pos| ui.ctx().layer_id_at(pos))
-            == Some(popup_layer);
-    let surrender = ui
-        .ctx()
-        .options(|options| options.input_options.surrender_focus_on);
-    if on_popup {
+            == Some(popup);
+    let previous = on_popup.then(|| {
         ui.ctx().options_mut(|options| {
-            options.input_options.surrender_focus_on = SurrenderFocusOn::Never;
-        });
-    }
-    (on_popup, surrender)
-}
-
-/// Shows the text area, keeping Tab and Escape while the completion list is `open`.
-fn text_area(
-    ui: &mut Ui,
-    text: &mut String,
-    hint: &str,
-    mark: Option<&Range<usize>>,
-    open: bool,
-) -> TextEditOutput {
-    let rows = |rows: usize| {
-        let line_height = FS_BODY * TEXTAREA_LINE_HEIGHT;
-        line_height.mul_add(
-            f32::from(u8::try_from(rows).unwrap_or(u8::MAX)),
-            2.0 * TEXTAREA_PADDING_Y,
-        )
-    };
-    let height = rows(QUERY_EDITOR_ROWS);
-    let mut layouter =
-        |ui: &Ui, buffer: &dyn TextBuffer, width: f32| laid_out(ui, buffer.as_str(), mark, width);
-    let edit = TextEdit::multiline(text)
-        .id(editor_id())
-        .hint_text(plain(hint, FS_BODY, Weight::Regular).italics())
-        .font(font(FS_BODY, Weight::Regular))
-        .frame(Frame::NONE.inner_margin(Margin::symmetric(
-            px(TEXTAREA_PADDING_X),
-            px(TEXTAREA_PADDING_Y),
-        )))
-        .min_size(vec2(0.0, height))
-        .desired_width(f32::INFINITY)
-        .event_filter(EventFilter {
-            tab: open,
-            escape: open,
-            horizontal_arrows: true,
-            vertical_arrows: true,
+            std::mem::replace(
+                &mut options.input_options.surrender_focus_on,
+                SurrenderFocusOn::Never,
+            )
         })
-        .layouter(&mut layouter);
-    ScrollArea::vertical()
-        .id_salt("p4kx-query-editor-scroll")
-        .max_height(rows(QUERY_EDITOR_MAX_ROWS))
+    });
+    let intent = ScrollArea::vertical()
+        .id_salt(id.with("scroll"))
+        .max_height(height)
         .auto_shrink([false, true])
         .show(ui, |ui| {
-            let frame = field::frame_slot(ui);
-            let output = edit.show(ui);
-            field::paint_frame(ui, frame, output.response.rect, output.response.has_focus());
-            output
+            Suggestions::new(id, label).show(ui, text, items, status)
         })
-        .inner
+        .inner;
+    if let Some(previous) = previous {
+        ui.ctx()
+            .options_mut(|options| options.input_options.surrender_focus_on = previous);
+    }
+    intent
 }
 
-/// Handles the keys of the open completion list before the editor sees them; Enter passes
-/// through and closes the list when the active name is written already.
-/// Returns the byte offset behind an accepted name.
-fn popup_keys(
-    input: &mut InputState,
-    completion: &mut CompletionState,
-    text: &mut String,
-) -> Option<usize> {
-    let down = consume_plain(input, Key::ArrowDown);
-    let up = consume_plain(input, Key::ArrowUp);
-    let enter =
-        if down == up && pressed_plain(input, Key::Enter) && completion.active_is_written(text) {
-            completion.close();
-            0
+fn refresh(
+    ui: &Ui,
+    model: &mut Model,
+    response: &egui::Response,
+    asked: bool,
+    changed: bool,
+    generation: u64,
+) {
+    if let Some(range) =
+        TextEditState::load(ui.ctx(), editor_id()).and_then(|state| state.cursor.char_range())
+    {
+        let cursor = byte_of(model.query().text(), range.primary.index.0);
+        let trigger = if asked {
+            Trigger::Asked
+        } else if changed {
+            Trigger::Typed
         } else {
-            consume_plain(input, Key::Enter)
+            Trigger::Moved
         };
-    let accept = enter + consume_plain(input, Key::Tab) > 0;
-    let dismiss = consume_plain(input, Key::Escape) > 0;
-    let steps = isize::try_from(down).unwrap_or(0) - isize::try_from(up).unwrap_or(0);
-    if steps != 0 {
-        completion.step(steps);
-    }
-    if dismiss {
-        completion.dismiss();
-        None
-    } else if accept {
-        completion.accept(text)
-    } else {
-        None
+        if asked || response.gained_focus() || model.query_completion_unprepared() {
+            let ctx = ui.ctx().clone();
+            model.prepare_query_completion(move || ctx.request_repaint());
+        }
+        model.update_query_completion(cursor, trigger);
+        if model.query().completion().generation() != generation {
+            ui.ctx().request_repaint();
+        }
     }
 }
 
-/// Puts the cursor of the editor at byte `end` of `text`.
-pub(super) fn place_cursor(ctx: &egui::Context, text: &str, end: usize) {
+pub(super) fn diagnostic(ui: &mut Ui, text: &str, span: &Range<usize>) {
+    if let Some(range) = shown_span(text, span)
+        && let Some(part) = text.get(range)
+    {
+        let safe = crate::shown_line::full_text(part);
+        Bounded::new(&safe, &safe)
+            .highlighted()
+            .show(ui, ui.available_width());
+    }
+}
+
+fn place_cursor(ctx: &egui::Context, text: &str, end: usize) {
     let id = editor_id();
     let index = text.get(..end).map_or(0, |before| before.chars().count());
     let mut state = TextEditState::load(ctx, id).unwrap_or_default();
@@ -239,94 +209,12 @@ pub(super) fn place_cursor(ctx: &egui::Context, text: &str, end: usize) {
     state.store(ctx, id);
 }
 
-fn consume_plain(input: &mut InputState, key: Key) -> usize {
-    let mut count = 0;
-    input.events.retain(|event| {
-        let hit = is_plain(event, key);
-        count += usize::from(hit);
-        !hit
-    });
-    count
-}
-
-fn pressed_plain(input: &InputState, key: Key) -> bool {
-    input.events.iter().any(|event| is_plain(event, key))
-}
-
-fn is_plain(event: &Event, key: Key) -> bool {
-    matches!(
-        event,
-        Event::Key {
-            key: pressed,
-            modifiers,
-            pressed: true,
-            ..
-        } if *pressed == key && modifiers.is_none()
-    )
-}
-
 fn byte_of(text: &str, chars: usize) -> usize {
     text.char_indices()
         .nth(chars)
         .map_or(text.len(), |(byte, _)| byte)
 }
 
-fn laid_out(ui: &Ui, text: &str, mark: Option<&Range<usize>>, width: f32) -> Arc<Galley> {
-    let id = Id::unique("p4kx-query-editor-galley");
-    let width_key = width.to_bits();
-    let layout = ink::layout_key(ui);
-    let known = ui.data_mut(|data| {
-        let laid = data.get_temp_mut_or_default::<Laid>(id);
-        (laid.text == text
-            && laid.mark.as_ref() == mark
-            && laid.width == width_key
-            && laid.layout == layout)
-            .then(|| laid.galley.clone())
-            .flatten()
-    });
-    if let Some(galley) = known {
-        return galley;
-    }
-    let mut job = LayoutJob::default();
-    job.wrap.max_width = width;
-    let normal = TextFormat {
-        font_id: font(FS_BODY, Weight::Regular),
-        color: ink::text(),
-        line_height: Some(FS_BODY * TEXTAREA_LINE_HEIGHT),
-        ..TextFormat::default()
-    };
-    let marked = TextFormat {
-        background: ink::tint(ALERT_DANGER_FILL, ink::error()),
-        underline: Stroke::new(ERROR_UNDERLINE, ink::error()),
-        ..normal.clone()
-    };
-    let span = mark.and_then(|span| shown_span(text, span));
-    match span {
-        Some(span) => {
-            job.append(
-                text.get(..span.start).unwrap_or_default(),
-                0.0,
-                normal.clone(),
-            );
-            job.append(text.get(span.clone()).unwrap_or_default(), 0.0, marked);
-            job.append(text.get(span.end..).unwrap_or_default(), 0.0, normal);
-        }
-        None => job.append(text, 0.0, normal),
-    }
-    let galley = ui.ctx().fonts_mut(|fonts| fonts.layout_job(job));
-    ui.data_mut(|data| {
-        let laid = data.get_temp_mut_or_default::<Laid>(id);
-        text.clone_into(&mut laid.text);
-        laid.mark = mark.cloned();
-        laid.width = width_key;
-        laid.layout = layout;
-        laid.galley = Some(Arc::clone(&galley));
-    });
-    galley
-}
-
-/// Returns the bytes of `text` to mark for `span`: the span itself, or the character at an empty
-/// span; `None` when nothing of the text can be marked.
 fn shown_span(text: &str, span: &Range<usize>) -> Option<Range<usize>> {
     if span.start > text.len() || !text.is_char_boundary(span.start) {
         return None;
@@ -342,6 +230,18 @@ fn shown_span(text: &str, span: &Range<usize>) -> Option<Range<usize>> {
 #[cfg(test)]
 mod tests {
     use super::shown_span;
+
+    #[test]
+    fn diagnostic_exposes_direction_controls_as_text() {
+        use egui_kittest::kittest::Queryable;
+        let sample = "field\u{202e}";
+        let mut host = egui_kittest::Harness::builder().build_ui(|ui| {
+            super::diagnostic(ui, sample, &(0..sample.len()));
+        });
+        host.run();
+        host.get_by_label("field\\u{202E}");
+        assert!(host.query_by_label(sample).is_none());
+    }
 
     #[test]
     fn a_span_is_marked_as_it_is() {

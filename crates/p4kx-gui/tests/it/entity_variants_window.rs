@@ -8,8 +8,10 @@ use crate::entity_picking::{TestResult, shown};
 use crate::entity_variants::{folded, open, opened, rows};
 use crate::waiting::{act_until, wait_for_model};
 
+use crate::entity_variants::disclose;
 use egui::Key;
-use egui_kittest::kittest::Queryable;
+use egui::accesskit::{Action, Role};
+use egui_kittest::kittest::{NodeT, Queryable};
 use p4kx_gui::{EntityRole, Language};
 
 const SIZE: [f32; 2] = [1400.0, 900.0];
@@ -34,13 +36,18 @@ fn variants_are_folded_under_their_base_and_the_base_counts_them() -> TestResult
     );
     assert!(
         harness
-            .query_by_label("Show the variants of ACME_Rifle")
-            .is_some(),
+            .get_by_role_and_label(Role::TreeItem, "ACME_Rifle, 2 variants")
+            .accesskit_node()
+            .data()
+            .supports_action(Action::Expand),
         "the base offers to show them"
     );
     assert!(
         harness
-            .query_by_label("Show the variants of ACME_Pistol")
+            .get_by_role_and_label(Role::TreeItem, "ACME_Pistol")
+            .accesskit_node()
+            .data()
+            .is_expanded()
             .is_none(),
         "an Entity without variants offers nothing"
     );
@@ -55,9 +62,7 @@ fn a_base_expands_to_its_variants_and_folds_them_away_again() -> TestResult {
         &mut harness,
         "listing the variants",
         |harness| {
-            harness
-                .get_by_label("Show the variants of ACME_Rifle")
-                .click();
+            disclose(harness, "ACME_Rifle, 2 variants", Action::Expand);
         },
         |model| shown(model).len() == 6,
     )?;
@@ -78,9 +83,7 @@ fn a_base_expands_to_its_variants_and_folds_them_away_again() -> TestResult {
         &mut harness,
         "folding the variants away",
         |harness| {
-            harness
-                .get_by_label("Hide the variants of ACME_Rifle")
-                .click();
+            disclose(harness, "ACME_Rifle, 2 variants", Action::Collapse);
         },
         |model| shown(model).len() == 4,
     )?;
@@ -94,9 +97,7 @@ fn a_variant_can_be_selected_like_any_other_entity() -> TestResult {
         &mut harness,
         "listing the variants",
         |harness| {
-            harness
-                .get_by_label("Show the variants of ACME_Rifle")
-                .click();
+            disclose(harness, "ACME_Rifle, 2 variants", Action::Expand);
         },
         |model| shown(model).len() == 6,
     )?;
@@ -121,9 +122,7 @@ fn a_variant_can_be_selected_like_any_other_entity() -> TestResult {
         |model| model.entities().selected() == Some(guid),
     )?;
 
-    harness
-        .get_by_label("Hide the variants of ACME_Rifle")
-        .click();
+    disclose(&harness, "ACME_Rifle, 2 variants", Action::Collapse);
     harness.run_steps(3);
     assert!(
         shown(harness.state()).contains(&"ACME_Rifle_Blue".to_owned()),
@@ -147,9 +146,7 @@ fn a_base_that_matches_alone_lists_all_its_variants_once_opened_and_keeps_them_o
         &mut harness,
         "opening the group",
         |harness| {
-            harness
-                .get_by_label("Show the variants of ACME_Cannon")
-                .click();
+            disclose(harness, "ACME_Cannon, 1 variant", Action::Expand);
         },
         |model| shown(model).len() == 2,
     )?;
@@ -214,9 +211,7 @@ fn a_search_group_can_be_folded_by_hand() -> TestResult {
         &mut harness,
         "folding the matches",
         |harness| {
-            harness
-                .get_by_label("Hide the variants of ACME_Rifle")
-                .click();
+            disclose(harness, "ACME_Rifle, 2 variants", Action::Collapse);
         },
         |model| shown(model).len() == 1,
     )?;
@@ -224,9 +219,7 @@ fn a_search_group_can_be_folded_by_hand() -> TestResult {
         &mut harness,
         "listing the matches again",
         |harness| {
-            harness
-                .get_by_label("Show the variants of ACME_Rifle")
-                .click();
+            disclose(harness, "ACME_Rifle, 2 variants", Action::Expand);
         },
         |model| shown(model).len() == 3,
     )?;
@@ -242,10 +235,10 @@ fn the_expander_works_from_the_keyboard() -> TestResult {
         "listing the variants from the keyboard",
         |harness| {
             harness
-                .get_by_label("Show the variants of ACME_Rifle")
+                .get_by_role_and_label(Role::TreeItem, "ACME_Rifle, 2 variants")
                 .focus();
             harness.run_steps(2);
-            harness.key_press(Key::Enter);
+            harness.key_press(Key::ArrowRight);
         },
         |model| shown(model).len() == 6,
     )?;
@@ -254,10 +247,10 @@ fn the_expander_works_from_the_keyboard() -> TestResult {
         "folding the variants away from the keyboard",
         |harness| {
             harness
-                .get_by_label("Hide the variants of ACME_Rifle")
+                .get_by_role_and_label(Role::TreeItem, "ACME_Rifle, 2 variants")
                 .focus();
             harness.run_steps(2);
-            harness.key_press(Key::Space);
+            harness.key_press(Key::ArrowLeft);
         },
         |model| shown(model).len() == 4,
     )?;
@@ -270,8 +263,10 @@ fn the_kinds_narrow_the_groups_and_the_window_is_german_in_the_german_window() -
 
     assert!(
         harness
-            .query_by_label("Varianten von ACME_Rifle anzeigen")
-            .is_some(),
+            .get_by_role_and_label(Role::TreeItem, "ACME_Rifle, 2 Varianten")
+            .accesskit_node()
+            .data()
+            .supports_action(Action::Expand),
         "the expander is named in German"
     );
     harness
@@ -281,5 +276,25 @@ fn the_kinds_narrow_the_groups_and_the_window_is_german_in_the_german_window() -
     wait_for_model(&mut harness, "only the ship", |model| {
         shown(model).len() == 1
     })?;
+    Ok(())
+}
+
+#[test]
+fn the_keyboard_can_follow_the_record_path_to_its_entity() -> TestResult {
+    let (_dir, mut harness) = opened(Language::BritishEnglish, SIZE)?;
+    let p4kx_gui::EntitiesStatus::Ready(list) = harness.state().entities().status() else {
+        return Err("missing Entities".into());
+    };
+    let guid = list.get(0).ok_or("missing first Entity")?.guid();
+    harness.get_by_role(Role::Tree).focus();
+    harness.run_steps(3);
+    harness.key_press_modifiers(egui::Modifiers::SHIFT, Key::F10);
+    harness.run_steps(3);
+    harness.get_by_label("Record path").click_accesskit();
+    harness.run_steps(3);
+    harness.get_by_label("Select ACME_Cannon").click_accesskit();
+    harness.run_steps(3);
+    assert_eq!(harness.state().entities().selected(), Some(guid));
+    assert!(harness.query_by_label("Select ACME_Cannon").is_none());
     Ok(())
 }

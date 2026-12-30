@@ -24,9 +24,9 @@ fn paths(harness: &egui_kittest::Harness<'_, Model>) -> Vec<String> {
 }
 
 fn type_search(harness: &mut egui_kittest::Harness<'_, Model>, text: &str) {
-    harness.get_by_role(Role::TextInput).click();
+    harness.get_by_role(Role::SearchInput).click();
     harness.run_steps(2);
-    harness.get_by_role(Role::TextInput).type_text(text);
+    harness.get_by_role(Role::SearchInput).type_text(text);
     harness.run_steps(3);
 }
 
@@ -107,7 +107,7 @@ fn a_search_shows_the_matches_with_the_tags_above_them() -> TestResult {
         "ignoring case, however the tree is collapsed"
     );
     assert!(harness.query_by_label("2 of 4 tags").is_some(), "the count");
-    harness.get_by_role(Role::TextInput).type_text("zzz");
+    harness.get_by_role(Role::SearchInput).type_text("zzz");
     harness.run_steps(3);
     assert!(
         harness

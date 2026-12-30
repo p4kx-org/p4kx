@@ -17,7 +17,7 @@ use crate::theme::desktop::{
 };
 use crate::theme::ink;
 use crate::theme::tokens::Weight;
-use crate::widgets::rows::{RowState, focus_inside, row_weight, sort_chevron};
+use crate::widgets::rows::{RowState, row_weight, sort_chevron};
 use crate::widgets::table_row::RowSlots;
 use crate::widgets::text::{caps, line, plain};
 use crate::widgets::toggle::{Check, checkbox_cell};
@@ -51,6 +51,7 @@ pub(super) fn show(ui: &mut Ui, model: &mut Model) {
     let left = ui.max_rect().left();
     let room = Room::enter(ui);
     ui.spacing_mut().item_spacing = egui::Vec2::ZERO;
+    let focus_ui = ui.new_child(egui::UiBuilder::new());
     let table = entries_table(ui, room.width);
     if room.stale {
         table.reset();
@@ -77,7 +78,8 @@ pub(super) fn show(ui: &mut Ui, model: &mut Model) {
         .body(|body| {
             regions::rows(body, row_height(), browser.rows().len(), |row| {
                 let index = row.index();
-                let (clicked, is_hovered) = show_row(row, texts, browser, hovered == Some(index));
+                let (clicked, is_hovered) =
+                    show_row(&focus_ui, row, texts, browser, hovered == Some(index));
                 if clicked.is_some() {
                     action = clicked;
                 }
@@ -214,6 +216,7 @@ pub(super) fn head_fill(ui: &Ui, left: f32) {
 }
 
 fn show_row(
+    focus_ui: &Ui,
     mut row: TableRow<'_, '_>,
     texts: &Texts,
     browser: &Browser,
@@ -256,14 +259,10 @@ fn show_row(
     data_cells(&mut row, texts, entry, size, (colour, weight));
     let response = row.response();
     if let Some(slots) = slots {
-        slots.paint(&response, state, index % 2 == 1);
+        slots.paint(focus_ui, &response, state, index % 2 == 1);
     }
     let is_hovered = response.hovered();
-    focus_inside(
-        &response.ctx.layer_painter(response.layer_id),
-        response.rect,
-        &response,
-    );
+
     if tooltip::hover(response, |ui| {
         tooltip::line(ui, entry.path());
     })
@@ -360,7 +359,7 @@ pub(super) fn sort_head(
     } else if response.hovered() {
         sort_chevron(ui.painter(), centre, CHEVRON, true, ink::muted());
     }
-    focus_inside(ui.painter(), above_rule, &response);
+    flieder_egui::ViewTheme::focus_inside(ui, &response);
     response.clicked()
 }
 fn encryption(texts: &Texts, entry: &Entry) -> String {

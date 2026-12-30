@@ -133,4 +133,93 @@ mod tests {
         *harness.state_mut() = Platform::default();
         harness.run_steps(3);
     }
+
+    #[test]
+    fn device_changes_restore_the_saved_density_and_motion() {
+        use flieder_egui::design::{Capabilities, DensityPreference};
+        let profile = Profile {
+            density: DensityPreference::Compact,
+            design: Design::Krt,
+            ..Default::default()
+        };
+        let mut host = Harness::builder()
+            .with_context_setup(theme::apply)
+            .build_ui_state(
+                |ui, platform: &mut Platform| {
+                    theme::paint(ui, profile, *platform, |ui, _| {
+                        let precise = matches!(
+                            platform.capabilities,
+                            Some(Capabilities::Precise | Capabilities::Hybrid)
+                        );
+                        let density = if precise {
+                            Density::Compact
+                        } else {
+                            Density::Touch
+                        };
+                        assert_eq!(ink::density(), density);
+                        assert_eq!(ui.spacing().interact_size.y, density.target());
+                        assert_eq!(
+                            ui.visuals().window_shadow == egui::Shadow::NONE,
+                            platform.reduced
+                        );
+                        assert_eq!(
+                            ink::glow(theme::tokens::GLOW_TOOLTIP) == egui::Shadow::NONE,
+                            platform.reduced
+                        );
+                    });
+                },
+                Platform {
+                    capabilities: Some(Capabilities::Unknown),
+                    ..Default::default()
+                },
+            );
+        for (device, reduced) in [
+            (Capabilities::Precise, false),
+            (Capabilities::Touch, true),
+            (Capabilities::Hybrid, true),
+            (Capabilities::Unknown, false),
+            (Capabilities::Precise, false),
+        ] {
+            host.state_mut().capabilities = Some(device);
+            host.state_mut().reduced = reduced;
+            host.run_steps(3);
+        }
+    }
+
+    #[test]
+    fn windows_with_open_menus_keep_their_own_profile() {
+        use crate::{Language, Model, ui};
+        use egui_kittest::kittest::Queryable;
+        let window = |design| {
+            let mut model = Model::new(Language::BritishEnglish);
+            model.appearance.design = design;
+            let mut host = Harness::builder()
+                .with_context_setup(theme::apply)
+                .with_size([1280.0, 800.0])
+                .build_ui_state(
+                    |ui, model: &mut Model| {
+                        ui::show(ui, model);
+                    },
+                    model,
+                );
+            host.run_steps(3);
+            host.get_by_label("Help").click();
+            host.run_steps(3);
+            host
+        };
+        let mut brand = window(Design::Flieder);
+        let mut krt = window(Design::Krt);
+        for _ in 0..2 {
+            brand.run_steps(2);
+            krt.run_steps(2);
+            brand.get_by_label("Appearance");
+            krt.get_by_label("Appearance");
+            let colours = |ctx: &egui::Context| ctx.style_of(egui::Theme::Dark).visuals.panel_fill;
+            assert_eq!(
+                colours(&brand.ctx),
+                colour(flieder_egui::design::Palette::brand(Mode::Dark).canvas)
+            );
+            assert_ne!(colours(&brand.ctx), colours(&krt.ctx));
+        }
+    }
 }

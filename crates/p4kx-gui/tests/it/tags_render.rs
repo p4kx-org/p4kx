@@ -168,6 +168,19 @@ fn a_deep_tree_in_a_narrow_window_scrolls_sideways_instead_of_overlapping() -> T
         harness.state_mut().tags_mut().toggle(position);
     }
     harness.run_steps(4);
+    let point = harness
+        .get_by_role_and_label(Role::Button, "Tag0.Tag1.Tag2")
+        .rect()
+        .center();
+    harness.event(egui::Event::PointerMoved(point));
+    harness.event(egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Line,
+        delta: egui::vec2(0.0, -5.0),
+        phase: egui::TouchPhase::Move,
+        source: egui::MouseWheelSource::Wheel,
+        modifiers: egui::Modifiers::NONE,
+    });
+    harness.run_steps(12);
 
     let image = harness.render()?;
     save(

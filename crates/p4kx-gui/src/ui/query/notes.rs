@@ -4,17 +4,12 @@
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::Arc;
 
-use egui::text::{LayoutJob, TextFormat};
-use egui::{
-    Color32, Galley, Id, Response, Role, Sense, TextStyle, TextWrapMode, Ui, WidgetInfo, WidgetText,
-};
+use egui::{Color32, Galley, Id, TextStyle, TextWrapMode, Ui, WidgetText};
 use flieder_egui::i18n::FluentValue;
 
 use crate::theme::ink;
-use crate::theme::tokens::{FS_SM, FS_XS, Weight, font};
-use crate::ui::search::eyebrow;
+use crate::theme::tokens::{FS_SM, FS_XS, Weight};
 use crate::ui::shortcuts::{RUN_QUERY, command_hint};
-use crate::widgets::pagination::PageNames;
 use crate::widgets::text::{line, plain};
 use crate::{
     QueryExportStatus, QueryResult, QueryStage, QueryStatus, QueryTab, QueryText, Texts, format,
@@ -24,7 +19,7 @@ use crate::{
 /// export, the language or the width change.
 pub(super) struct Notes {
     key: u64,
-    label: (Arc<str>, Arc<Galley>),
+    pub(super) label: Arc<str>,
     pub(super) hint: Arc<str>,
     pub(super) run: Arc<str>,
     pub(super) cancel: Arc<str>,
@@ -33,13 +28,12 @@ pub(super) struct Notes {
     pub(super) export_json: Arc<str>,
     pub(super) export_cancel: Arc<str>,
     pub(super) status: Option<Arc<Galley>>,
-    pub(super) fraction: Option<f32>,
+    pub(super) counted: Option<flieder_egui::progress::Count>,
     pub(super) alert: Option<Arc<Galley>>,
     pub(super) prompt: Option<Arc<Galley>>,
     pub(super) count: Option<Arc<Galley>>,
     pub(super) export: Option<ExportNote>,
-    pub(super) page_status: Option<Arc<Galley>>,
-    page_names: [Arc<str>; 5],
+    pub(super) page_names: [Arc<str>; 5],
 }
 
 pub(super) enum ExportNote {
@@ -67,23 +61,6 @@ impl Notes {
         ui.data_mut(|data| data.insert_temp(id, Arc::clone(&notes)));
         notes
     }
-
-    /// Shows the label of the editor.
-    pub(super) fn show_label(&self, ui: &mut Ui) -> Response {
-        labelled(ui, &self.label)
-    }
-
-    /// Returns the accessible names of the pagination.
-    pub(super) fn page_names(&self) -> PageNames<'_> {
-        let [first, previous, next, last, status] = &self.page_names;
-        PageNames {
-            first,
-            previous,
-            next,
-            last,
-            status,
-        }
-    }
 }
 
 fn query_prompt(ui: &Ui, texts: &Texts) -> String {
@@ -94,11 +71,10 @@ fn query_prompt(ui: &Ui, texts: &Texts) -> String {
 fn make(ui: &Ui, texts: &Texts, query: &QueryTab, key: u64) -> Notes {
     let shared = |text: QueryText| Arc::<str>::from(texts.get(text));
     let label = texts.get(QueryText::Label);
-    let label_galley = line(ui, eyebrow(&label), f32::INFINITY);
     let width = ui.available_width();
-    let (status, fraction) = status(texts, query.status())
-        .map_or((None, None), |(text, colour, fraction)| {
-            (Some(note(ui, text, colour)), fraction)
+    let (status, counted) = status(texts, query.status())
+        .map_or((None, None), |(text, colour, counted)| {
+            (Some(note(ui, text, colour)), counted)
         });
     let alert = alert(ui, texts, query.status(), width);
     let result = query.result();
@@ -111,7 +87,7 @@ fn make(ui: &Ui, texts: &Texts, query: &QueryTab, key: u64) -> Notes {
     let page = result.map(|result| (result.page(), result.page_count()));
     Notes {
         key,
-        label: (label.into(), label_galley),
+        label: label.into(),
         hint: shared(QueryText::Hint),
         run: shared(QueryText::Run),
         cancel: shared(QueryText::Cancel),
@@ -120,7 +96,7 @@ fn make(ui: &Ui, texts: &Texts, query: &QueryTab, key: u64) -> Notes {
         export_json: shared(QueryText::ExportJson),
         export_cancel: shared(QueryText::ExportCancel),
         status,
-        fraction,
+        counted,
         alert,
         prompt,
         count: result.map(|result| {
@@ -135,7 +111,6 @@ fn make(ui: &Ui, texts: &Texts, query: &QueryTab, key: u64) -> Notes {
                 ExportNote::Status(note(ui, text, colour))
             }
         }),
-        page_status: page.map(|(page, pages)| page_status(ui, page, pages)),
         page_names: page_names(texts, page),
     }
 }
@@ -176,7 +151,10 @@ fn number(texts: &Texts, value: usize) -> FluentValue<'static> {
     format::number(u64::try_from(value).unwrap_or(u64::MAX), texts.language()).into()
 }
 
-fn status(texts: &Texts, status: QueryStatus<'_>) -> Option<(String, Color32, Option<f32>)> {
+fn status(
+    texts: &Texts,
+    status: QueryStatus<'_>,
+) -> Option<(String, Color32, Option<flieder_egui::progress::Count>)> {
     Some(match status {
         QueryStatus::Running(QueryStage::Loading) => {
             (texts.get(QueryText::Loading), ink::text(), None)
@@ -188,21 +166,14 @@ fn status(texts: &Texts, status: QueryStatus<'_>) -> Option<(String, Color32, Op
             (texts.get(QueryText::Selecting), ink::text(), None)
         }
         QueryStatus::Running(QueryStage::Reading { done, total }) => {
-            let percent = done
-                .saturating_mul(100)
-                .checked_div(total)
-                .unwrap_or(100)
-                .min(100);
-            let text = texts.format(
+            let measured = super::super::task::Status::records(
+                texts,
                 QueryText::Progress,
-                &[
-                    ("done", number(texts, done)),
-                    ("total", number(texts, total)),
-                    ("percent", percent.to_string().into()),
-                ],
+                done,
+                total,
+                QueryText::Selecting,
             );
-            let fraction = f32::from(u8::try_from(percent).unwrap_or(100)) / 100.0;
-            (text, ink::text(), Some(fraction))
+            (measured.label, ink::text(), measured.count)
         }
         QueryStatus::Cancelled => (texts.get(QueryText::Cancelled), ink::muted(), None),
         QueryStatus::Failed(Some(reason)) => (
@@ -280,22 +251,6 @@ fn export_note(texts: &Texts, export: &QueryExportStatus) -> (String, Color32) {
     }
 }
 
-/// Highlights the current page before the page count.
-fn page_status(ui: &Ui, page: usize, pages: usize) -> Arc<Galley> {
-    let mut job = LayoutJob::default();
-    job.append(
-        &(page + 1).to_string(),
-        0.0,
-        TextFormat::simple(font(FS_XS, Weight::Bold), ink::accent()),
-    );
-    job.append(
-        &format!(" / {pages}"),
-        0.0,
-        TextFormat::simple(font(FS_XS, Weight::Regular), ink::text()),
-    );
-    ui.ctx().fonts_mut(|fonts| fonts.layout_job(job))
-}
-
 /// Lays `text` out in `colour`, wrapped at `width`.
 fn wrapped(ui: &Ui, text: String, size: f32, colour: Color32, width: f32) -> Arc<Galley> {
     WidgetText::from(plain(text, size, Weight::Regular).color(colour)).into_galley(
@@ -313,15 +268,6 @@ fn note(ui: &Ui, text: String, colour: Color32) -> Arc<Galley> {
         plain(text, FS_XS, Weight::Regular).color(colour),
         f32::INFINITY,
     )
-}
-
-/// Shows the label of the editor as an eyebrow named by its Fluent text.
-fn labelled(ui: &mut Ui, (name, galley): &(Arc<str>, Arc<Galley>)) -> Response {
-    let (rect, response) = ui.allocate_exact_size(galley.size(), Sense::hover());
-    response.widget_info(|| WidgetInfo::labeled(Role::Label, true, &**name));
-    ui.painter()
-        .galley(rect.min, Arc::clone(galley), ink::muted());
-    response
 }
 
 /// Hashes what decides the texts of the tab.

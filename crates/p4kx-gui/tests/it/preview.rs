@@ -60,7 +60,7 @@ fn opened(language: Language) -> Result<(TempDir, Harness<'static, Model>), Box<
     let (folder, path) = archive()?;
     let mut harness = Harness::builder()
         .with_context_setup(p4kx_gui::theme::apply)
-        .with_size([1600.0, 900.0])
+        .with_size([1600.0, 1080.0])
         .build_ui_state(
             |ui, model: &mut Model| {
                 ui::show(ui, model);

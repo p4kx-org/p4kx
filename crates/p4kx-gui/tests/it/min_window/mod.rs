@@ -190,20 +190,68 @@ fn shot(harness: &mut Harness<'_, Model>, name: &str) -> TestResult {
     )
 }
 
+fn check_navigation(harness: &Harness<'_, Model>, language: Language, toggle: &str) -> TestResult {
+    use p4kx_gui::theme::desktop::{TAB_BAR_PADDING_LEFT, WORK_TABS_TOP};
+    use p4kx_gui::theme::window_metrics::SIDEBAR_RAIL_INSET;
+
+    let regions = ui::regions(&harness.ctx);
+    let bounds = regions.tabs.ok_or("missing navigation")?;
+    let (workspace, first) = match language {
+        Language::BritishEnglish => ("Workspace", "Browse"),
+        Language::German => ("Arbeitsbereich", "Durchsuchen"),
+    };
+    let control = harness
+        .query_by_role_and_label(Role::Button, workspace)
+        .unwrap_or_else(|| harness.get_by_role_and_label(Role::Tab, first))
+        .rect();
+    assert!(
+        (control.left() - bounds.left() - TAB_BAR_PADDING_LEFT).abs() < 1.0,
+        "{control:?} in {bounds:?}"
+    );
+    let right = harness
+        .get_by_role_and_label(Role::TabList, workspace)
+        .query_all_by_role(Role::Tab)
+        .map(|tab| tab.rect().right())
+        .fold(control.right(), f32::max);
+    assert!(
+        bounds.right() - right >= TAB_BAR_PADDING_LEFT - 1.0,
+        "{right} in {bounds:?}"
+    );
+    assert!(
+        (control.top() - bounds.top() - WORK_TABS_TOP).abs() < 1.0,
+        "{control:?} in {bounds:?}"
+    );
+    if let Some(rail) = regions.rail {
+        let arrow = harness.get_by_role_and_label(Role::Button, toggle).rect();
+        assert!(
+            arrow.left() - rail.left() >= SIDEBAR_RAIL_INSET
+                && rail.right() - arrow.right() >= SIDEBAR_RAIL_INSET,
+            "{arrow:?} in {rail:?}"
+        );
+        assert!(
+            (arrow.top() - control.top()).abs() < 1.0,
+            "{arrow:?} next to {control:?}"
+        );
+    }
+    Ok(())
+}
+
 fn every_size(tab: WorkTab, tab_name: &str) -> TestResult {
     let mut found = Vec::new();
     for size in [MIN, DEFAULT] {
-        for (language, suffix, show, _) in LANGUAGES {
+        for (language, suffix, show, hide) in LANGUAGES {
             let Some(renderer) = renderer() else {
                 return Ok(());
             };
             let (_dir, mut harness) = opened(tab, language, size, renderer)?;
+            check_navigation(&harness, language, show)?;
             let name = format!("{tab_name}-{}x{}-{suffix}", size[0], size[1]);
             shot(&mut harness, &name)?;
             found.extend(problems(&harness, &name));
             if size == MIN {
                 harness.get_by_role_and_label(Role::Button, show).click();
                 harness.run_steps(4);
+                check_navigation(&harness, language, hide)?;
                 let name = format!("{tab_name}-{}x{}-sidebar-{suffix}", size[0], size[1]);
                 shot(&mut harness, &name)?;
                 found.extend(problems(&harness, &name));

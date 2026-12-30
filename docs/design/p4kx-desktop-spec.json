@@ -104,15 +104,17 @@
     "defaultWidth": 300,
     "minWidth": 240,
     "maxWidth": 480,
-    "collapseWidth": 872,
-    "railWidth": 40,
+    "collapseWidth": 860,
+    "railWidth": 52,
+    "railInset": 8,
+    "railSizing": "centre the toolbar target and keep at least railInset on each side",
     "collapse": "decision D.52: below collapseWidth of the window the sidebar hides behind a rail of railWidth whose btn-xs btn-icon ghost button with a chevron shows it at minWidth and hides it again",
     "background": "surface-panel",
     "borderRight": {"width": 1, "color": "color-gray-3"}
   },
   "workSurface": {
     "decision": "D.59",
-    "minWidth": 572,
+    "minWidth": 560,
     "minHeight": 490,
     "browseListMinHeight": 254,
     "panelInset": 4,
@@ -648,8 +650,9 @@
   },
   "workTabs": {
     "dsClass": "tab-nav / tab",
-    "tabs": ["archive", "comparison", "query", "localization"],
-    "position": "top of the work surface, above the list panel",
+    "tabs": ["archive", "comparison", "query", "localization", "tags", "search", "entities", "sounds", "characters", "ui"],
+    "position": "above every workspace, with the same side insets as the panel and the same top inset as the sidebar toggle",
+    "paddingTop": 12,
     "metrics": "tabBar"
   },
   "localizationTable": {

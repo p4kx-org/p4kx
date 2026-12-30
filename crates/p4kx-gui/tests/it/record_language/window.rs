@@ -103,7 +103,7 @@ pub(crate) fn choose(harness: &mut Harness<'_, Model>, entry: &str) {
     harness.get_by_label("Record texts").click();
     harness.run_steps(2);
     harness
-        .get_by_role_and_label(Role::RadioButton, entry)
+        .get_by_role_and_label(Role::MenuItemRadio, entry)
         .click();
     harness.run_steps(2);
 }

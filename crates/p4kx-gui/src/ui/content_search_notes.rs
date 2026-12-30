@@ -4,7 +4,7 @@
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::Arc;
 
-use egui::{Color32, Galley, Id, Response, Role, Sense, TextStyle, TextWrapMode, Ui, WidgetInfo};
+use egui::{Color32, Galley, Id, TextStyle, TextWrapMode, Ui};
 use flieder_egui::i18n::FluentValue;
 use p4kx_search::Source;
 
@@ -13,7 +13,6 @@ use super::segments::Counted;
 use crate::theme::desktop::{PREVIEW_PADDING_X, TOOLBAR_PADDING};
 use crate::theme::ink;
 use crate::theme::tokens::{FS_SM, Weight};
-use crate::widgets::button::{self, Size};
 use crate::widgets::frames::alert_text_width;
 use crate::widgets::text::{line, plain};
 use crate::{
@@ -28,9 +27,6 @@ pub(super) const SOURCES: [(Source, ContentSearchText); 3] = [
 
 const PANEL_BORDER: f32 = 2.0;
 
-/// A button label with its accessible name.
-pub(super) type ButtonText = (Arc<str>, Arc<Galley>);
-
 /// What the body of the tab shows, laid out.
 pub(super) enum Body {
     Message(Arc<Galley>),
@@ -44,7 +40,7 @@ pub(super) enum Body {
 pub(super) struct Finished {
     pub(super) hits: Arc<Galley>,
     pub(super) notes: Vec<Arc<Galley>>,
-    pub(super) key: Option<(Arc<Galley>, ButtonText)>,
+    pub(super) key: Option<(Arc<Galley>, Arc<str>)>,
     pub(super) segments: Option<[Counted<Source>; 3]>,
     pub(super) message: Option<Arc<Galley>>,
 }
@@ -53,11 +49,11 @@ pub(super) struct Finished {
 /// shown source, the width or the scale change.
 pub(super) struct Notes {
     key: u64,
-    pub(super) label: (Arc<str>, Arc<Galley>),
+    pub(super) label: Arc<str>,
     pub(super) sources_label: Arc<Galley>,
     pub(super) hint: Arc<str>,
-    pub(super) run: ButtonText,
-    pub(super) cancel: ButtonText,
+    pub(super) run: Arc<str>,
+    pub(super) cancel: Arc<str>,
     pub(super) names: [Arc<str>; 3],
     pub(super) body: Body,
 }
@@ -85,12 +81,11 @@ impl Notes {
 
 fn make(ui: &Ui, texts: &Texts, tab: &ContentSearchTab, key: u64, width: f32) -> Notes {
     let label = texts.get(ContentSearchText::Label);
-    let label_galley = line(ui, eyebrow(&label), f32::INFINITY);
     let sources = texts.get(ContentSearchText::SourcesLabel);
-    let button = |text: ContentSearchText| button_label(ui, texts, text, Size::Normal);
+    let button = |text: ContentSearchText| texts.get(text).into();
     Notes {
         key,
-        label: (label.into(), label_galley),
+        label: label.into(),
         sources_label: line(ui, eyebrow(&sources), f32::INFINITY),
         hint: texts.get(ContentSearchText::Hint).into(),
         run: button(ContentSearchText::Run),
@@ -98,12 +93,6 @@ fn make(ui: &Ui, texts: &Texts, tab: &ContentSearchTab, key: u64, width: f32) ->
         names: SOURCES.map(|(_, text)| texts.get(text).into()),
         body: body(ui, texts, tab, width),
     }
-}
-
-fn button_label(ui: &Ui, texts: &Texts, text: ContentSearchText, size: Size) -> ButtonText {
-    let label = texts.get(text);
-    let galley = button::laid_label(ui, size, &label);
-    (label.into(), galley)
 }
 
 fn body(ui: &Ui, texts: &Texts, tab: &ContentSearchTab, width: f32) -> Body {
@@ -190,7 +179,7 @@ fn finished(
         );
         (
             wrapped(ui, text, ink::text(), alert_width),
-            button_label(ui, texts, ContentSearchText::KeyButton, Size::Compact),
+            texts.get(ContentSearchText::KeyButton).into(),
         )
     });
     let (segments, message) = if result.is_empty() {
@@ -275,13 +264,4 @@ fn wrapped(ui: &Ui, text: String, colour: Color32, width: f32) -> Arc<Galley> {
         width,
         TextStyle::Body,
     )
-}
-
-/// Shows an eyebrow label named by its Fluent text.
-pub(super) fn labelled(ui: &mut Ui, (name, galley): &(Arc<str>, Arc<Galley>)) -> Response {
-    let (rect, response) = ui.allocate_exact_size(galley.size(), Sense::hover());
-    response.widget_info(|| WidgetInfo::labeled(Role::Label, true, &**name));
-    ui.painter()
-        .galley(rect.min, Arc::clone(galley), ink::muted());
-    response
 }

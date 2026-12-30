@@ -117,9 +117,9 @@ pub(crate) fn copied(harness: &Harness<'_, Model>) -> Vec<String> {
 }
 
 pub(crate) fn type_search(harness: &mut Harness<'_, Model>, text: &str) -> TestResult {
-    harness.get_by_role(Role::TextInput).click();
+    harness.get_by_role(Role::SearchInput).click();
     harness.run_steps(2);
-    harness.get_by_role(Role::TextInput).type_text(text);
+    harness.get_by_role(Role::SearchInput).type_text(text);
     harness.run_steps(2);
     wait_until(harness, |model| !model.localization().is_searching())
 }

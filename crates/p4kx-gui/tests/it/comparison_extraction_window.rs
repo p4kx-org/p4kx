@@ -143,9 +143,9 @@ fn the_filter_narrows_the_actions_and_the_setup_names_it() -> TestResult {
     let out = pair.dir.path().join("out");
     let mut harness = compared(&pair, Language::BritishEnglish, &out)?;
 
-    harness.get_by_role(Role::TextInput).click();
+    harness.get_by_role(Role::SearchInput).click();
     harness.step();
-    harness.get_by_role(Role::TextInput).type_text("engine");
+    harness.get_by_role(Role::SearchInput).type_text("engine");
     settle(&mut harness, |model| {
         finished(model)
             && model
@@ -212,7 +212,7 @@ fn the_toolbar_tabs_in_reading_order() -> TestResult {
     let pair = pair()?;
     let out = pair.dir.path().join("out");
     let mut harness = compared(&pair, Language::BritishEnglish, &out)?;
-    harness.get_by_role(Role::TextInput).focus();
+    harness.get_by_role(Role::SearchInput).focus();
     harness.step();
 
     let mut order = Vec::new();

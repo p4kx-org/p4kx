@@ -136,7 +136,7 @@ fn the_search_matches_keys_and_texts_ignoring_case_while_typing() -> TestResult 
     );
     assert!(harness.query_by_label("2 of 4 keys").is_some(), "count");
 
-    harness.get_by_role(Role::TextInput).type_text("x");
+    harness.get_by_role(Role::SearchInput).type_text("x");
     type_search(&mut harness, "")?;
     assert_eq!(
         harness.state().localization().shown_len(),
@@ -335,10 +335,10 @@ fn a_big_table_is_searched_without_blocking_the_window() -> TestResult {
         "all keys"
     );
 
-    harness.get_by_role(Role::TextInput).click();
+    harness.get_by_role(Role::SearchInput).click();
     harness.run_steps(2);
     harness
-        .get_by_role(Role::TextInput)
+        .get_by_role(Role::SearchInput)
         .type_text("nummer 3999");
     let started = Instant::now();
     let mut slowest = Duration::ZERO;

@@ -87,6 +87,13 @@ pub(crate) fn wait_polling_described<T>(
     Ok(())
 }
 
+pub(crate) fn click_entry(harness: &mut Harness<'_, Model>, name: &str) {
+    harness.get_by_label(name).scroll_to_me();
+    harness.run_steps(4);
+    reveal(harness, name);
+    harness.get_by_label(name).click();
+}
+
 const REVEAL_STEPS: u32 = 8;
 
 /// Scrolls the work surface of a window with the wheel until the node labelled `label` shows in
@@ -167,19 +174,22 @@ pub(crate) fn act_until(
     Err(format!("{what} did not happen after {ATTEMPTS} attempts").into())
 }
 
-/// Clicks the exact menu button once its opening animation shows a single match.
+/// Clicks the exact menu item once its opening animation shows a single match.
 pub(crate) fn click_shown_once<S>(
     harness: &mut Harness<'_, S>,
     label: &str,
 ) -> Result<(), Box<dyn Error>> {
-    let matches = |ui: &Harness<'_, S>| ui.query_all_by_role_and_label(Role::Button, label).count();
+    let matches = |ui: &Harness<'_, S>| {
+        ui.query_all_by_role_and_label(Role::MenuItem, label)
+            .count()
+    };
     wait_for_described(
         harness,
-        &format!("the `{label}` button to be shown once"),
+        &format!("the `{label}` menu item to be shown once"),
         |ui| matches(ui) == 1,
-        |ui| format!("{} matching buttons", matches(ui)),
+        |ui| format!("{} matching menu items", matches(ui)),
     )?;
-    harness.get_by_role_and_label(Role::Button, label).click();
+    harness.get_by_role_and_label(Role::MenuItem, label).click();
     Ok(())
 }
 
@@ -198,7 +208,8 @@ impl<S> RunQuiet for Harness<'_, S> {
         while self.run_ok().is_none() {
             assert!(
                 started.elapsed() <= PATIENCE,
-                "the window kept asking for frames for {PATIENCE:?}"
+                "the window kept asking for frames for {PATIENCE:?}, causes {:?}",
+                self.ctx.repaint_causes()
             );
             std::thread::sleep(PAUSE);
         }

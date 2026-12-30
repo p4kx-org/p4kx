@@ -4,22 +4,21 @@
 use std::path::Path;
 use std::time::SystemTime;
 
-use egui::{Align, Align2, Frame, Layout, Margin, TextEdit, Ui, vec2};
+use egui::{Align, Layout, Ui, vec2};
 use flieder_egui::i18n::FluentValue;
 use p4kx_extraction::{ConflictPolicy, WriteProtectionError, default_target_name};
-use p4kx_settings::{ExtractionAudio, ExtractionTextures};
+#[path = "extraction_conversion.rs"]
+mod conversion;
 
-use super::{Dialog, Requests, comparison_extraction, extraction_exclude, wrapped_actions};
+use super::{Dialog, Requests, comparison_extraction, extraction_exclude};
 use crate::extraction::target_naming;
 use crate::theme::desktop::BUTTON_HEIGHT;
 use crate::theme::ink;
-use crate::theme::tokens::{
-    FS_BODY, FS_SM, FS_XS, SPACE_2, SPACE_3, SPACE_4, TOUCH_TARGET, Weight, font,
-};
+use crate::theme::tokens::{FS_SM, FS_XS, SPACE_2, Weight};
 use crate::widgets::button::{self, Kind, Size};
-use crate::widgets::frames::{self, Tone, px};
+use crate::widgets::frames::{self, Tone};
 use crate::widgets::text::plain;
-use crate::widgets::{field, number, toggle};
+use crate::widgets::toggle;
 use crate::{
     Extraction, ExtractionScope, ExtractionSetup, ExtractionText as T, Model, TargetKind, Text,
     Texts, format,
@@ -37,19 +36,11 @@ const SCOPES: [(ExtractionScope, T); 3] = [
     (ExtractionScope::All, T::ScopeAll),
 ];
 
-pub(super) const POLICIES: [(ConflictPolicy, T); 3] = [
+const POLICIES: [(ConflictPolicy, T); 3] = [
     (ConflictPolicy::Skip, T::PolicySkip),
     (ConflictPolicy::Overwrite, T::PolicyOverwrite),
     (ConflictPolicy::IfChanged, T::PolicyIfChanged),
 ];
-
-const AUDIO: [(ExtractionAudio, T); 3] = [
-    (ExtractionAudio::Ogg, T::AudioOgg),
-    (ExtractionAudio::Wav, T::AudioWav),
-    (ExtractionAudio::Raw, T::AudioRaw),
-];
-
-const MAX_MIP_LEVEL: u32 = 15;
 
 enum Action {
     Submit,
@@ -60,7 +51,7 @@ enum Action {
 /// Returns whether the three Extraction actions fit in the line of `ui` beside `beside` points of
 /// other controls, with the gaps between them. The widths of the labels are measured once per
 /// language.
-pub(super) fn fit_beside(ui: &Ui, model: &Model, beside: f32) -> bool {
+pub(super) fn fit_beside(ui: &mut Ui, model: &Model, beside: f32) -> bool {
     let id = ui
         .make_persistent_id("extraction-actions-width")
         .with((model.texts().language(), ink::layout_key(ui)));
@@ -68,7 +59,7 @@ pub(super) fn fit_beside(ui: &Ui, model: &Model, beside: f32) -> bool {
         let texts = model.texts();
         let widths = ACTIONS
             .iter()
-            .map(|(_, text, _)| button::width(ui, Size::Normal, &texts.get(*text)))
+            .map(|&(_, text, kind)| button::width(ui, kind, &texts.get(text)))
             .sum();
         ui.data_mut(|data| data.insert_temp(id, widths));
         widths
@@ -79,12 +70,31 @@ pub(super) fn fit_beside(ui: &Ui, model: &Model, beside: f32) -> bool {
 /// Shows the three Extraction actions in a line of their own, right-aligned; a line too narrow
 /// for all three wraps the rest into the next one, which the room of the work surface is told.
 pub(super) fn stacked_actions(ui: &mut Ui, model: &mut Model) {
-    let size = vec2(ui.available_width(), ui.spacing().interact_size.y);
-    let layout = Layout::right_to_left(Align::Center).with_main_wrap(true);
-    let shown = ui.allocate_ui_with_layout(size, layout, |ui| actions(ui, model));
-    wrapped_actions::record(
+    let top = ui.cursor().top();
+    let running = model.extraction().is_some_and(Extraction::is_running);
+    let groups = ACTIONS.map(|(scope, text, kind)| {
+        let label = model.texts().get(text);
+        let width = button::width(ui, kind, &label).ceil();
+        (scope, kind, text, label, width)
+    });
+    let id = ui.make_persistent_id("extraction-controls");
+    super::panes::toolbar(ui, id, |toolbar| {
+        let mut begin = None;
+        for (scope, kind, key, label, width) in groups {
+            let enabled = !running && model.scope_len(scope) > 0;
+            if toolbar.group(id.with(key), width, |ui| {
+                button::button(ui, kind, Size::Normal, &label, enabled).clicked()
+            }) {
+                begin = Some(scope);
+            }
+        }
+        if let Some(scope) = begin {
+            model.begin_extraction(scope);
+        }
+    });
+    super::wrapped_actions::record(
         ui.ctx(),
-        shown.response.rect.height() > ink::target(BUTTON_HEIGHT),
+        ui.min_rect().bottom() - top > ink::target(BUTTON_HEIGHT),
     );
 }
 
@@ -153,15 +163,16 @@ fn choices(ui: &mut Ui, model: &Model, setup: &mut ExtractionSetup) -> Option<Ac
     let texts = model.texts();
     let (action, exclusion_accepted) = frames::scrolling_body(ui, "extraction-setup-body", |ui| {
         let mut result = (None, false);
+        let mut valid = true;
         super::export_layout::groups(
             ui,
             setup,
             |ui, setup| {
                 result = choice_groups(ui, model, setup);
             },
-            |ui, setup| writing(ui, model, setup),
+            |ui, setup| valid = writing(ui, model, setup),
         );
-        result
+        (result.0, result.1 && valid)
     });
     let ready = setup.folder().is_some()
         && setup.refusal().is_none()
@@ -184,28 +195,29 @@ fn choice_groups(
 ) -> (Option<Action>, bool) {
     let texts = model.texts();
     let mut action = None;
-    group_label(ui, &texts.get(T::ScopeHeading));
     if let ExtractionScope::Changes(side) = setup.scope() {
+        group_label(ui, &texts.get(T::ScopeHeading));
         comparison_extraction::scope(ui, model, side);
     } else {
-        for (scope, text) in SCOPES {
+        let scopes = SCOPES.map(|(scope, text)| {
             let len = model.scope_len(scope);
             let label = texts.format(text, &[("number", number(texts, len))]);
-            if toggle::radio(ui, setup.scope() == scope, &label, len > 0).clicked() {
-                setup.set_scope(scope);
-            }
+            (scope, label, len > 0)
+        });
+        if let Some(scope) = toggle::radio(
+            ui,
+            "scope",
+            &texts.get(T::ScopeHeading),
+            setup.scope(),
+            &scopes,
+        ) {
+            setup.set_scope(scope);
         }
     }
     let exclusion_accepted = extraction_exclude::show(ui, texts, setup);
     ui.add_space(SPACE_2);
-    group_label(ui, &texts.get(T::TargetHeading));
-    for (kind, text) in [
-        (TargetKind::NewFolder, T::TargetNew),
-        (TargetKind::ExistingFolder, T::TargetExisting),
-    ] {
-        if toggle::radio(ui, setup.kind() == kind, &texts.get(text), true).clicked() {
-            setup.set_kind(kind);
-        }
+    if let Some(kind) = target_kind(ui, texts, setup.kind()) {
+        setup.set_kind(kind);
     }
     ui.horizontal(|ui| {
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -222,9 +234,42 @@ fn choice_groups(
     (action, exclusion_accepted)
 }
 
+pub(super) fn target_kind(ui: &mut Ui, texts: &Texts, selected: TargetKind) -> Option<TargetKind> {
+    let kinds = [
+        (TargetKind::NewFolder, texts.get(T::TargetNew), true),
+        (
+            TargetKind::ExistingFolder,
+            texts.get(T::TargetExisting),
+            true,
+        ),
+    ];
+    toggle::radio(
+        ui,
+        "target-kind",
+        &texts.get(T::TargetHeading),
+        selected,
+        &kinds,
+    )
+}
+
+pub(super) fn conflict_policy(
+    ui: &mut Ui,
+    texts: &Texts,
+    selected: ConflictPolicy,
+) -> Option<ConflictPolicy> {
+    let choices = POLICIES.map(|(key, text)| (key, texts.get(text), true));
+    toggle::radio(
+        ui,
+        "conflict",
+        &texts.get(T::PolicyHeading),
+        selected,
+        &choices,
+    )
+}
+
 /// Shows the name of a new folder or the Conflict policy for an existing one, then the
 /// Conversion switch.
-fn writing(ui: &mut Ui, model: &Model, setup: &mut ExtractionSetup) {
+fn writing(ui: &mut Ui, model: &Model, setup: &mut ExtractionSetup) -> bool {
     let texts = model.texts();
     if setup.kind() == TargetKind::NewFolder {
         let name = new_folder_name(model, setup.scope());
@@ -232,11 +277,8 @@ fn writing(ui: &mut Ui, model: &Model, setup: &mut ExtractionSetup) {
         ui.label(plain(hint, FS_XS, Weight::Regular).color(ink::muted()));
     } else {
         ui.add_space(SPACE_2);
-        group_label(ui, &texts.get(T::PolicyHeading));
-        for (policy, text) in POLICIES {
-            if toggle::radio(ui, setup.policy() == policy, &texts.get(text), true).clicked() {
-                setup.set_policy(policy);
-            }
+        if let Some(policy) = conflict_policy(ui, texts, setup.policy()) {
+            setup.set_policy(policy);
         }
     }
     ui.add_space(SPACE_2);
@@ -247,54 +289,18 @@ fn writing(ui: &mut Ui, model: &Model, setup: &mut ExtractionSetup) {
     if convert {
         let mut textures = setup.textures();
         let mut audio = setup.audio();
-        ui.indent("extraction-textures", |ui| {
-            texture_choices(ui, texts, &mut textures);
-            audio_choices(ui, texts, &mut audio);
-        });
+        let valid = ui
+            .indent("extraction-textures", |ui| {
+                let valid = conversion::texture_choices(ui, texts, &mut textures);
+                conversion::audio_choices(ui, texts, &mut audio);
+                valid
+            })
+            .inner;
         setup.set_textures(textures);
         setup.set_audio(audio);
+        return valid;
     }
-}
-
-/// Shows the sound formats of a Conversion and the note that soundbanks are unpacked.
-fn audio_choices(ui: &mut Ui, texts: &Texts, audio: &mut ExtractionAudio) {
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = SPACE_4;
-        let label = texts.get(T::AudioLabel);
-        ui.label(plain(label, FS_SM, Weight::Regular).color(ink::text()));
-        for (choice, text) in AUDIO {
-            if toggle::radio(ui, *audio == choice, &texts.get(text), true).clicked() {
-                *audio = choice;
-            }
-        }
-    });
-    let note = texts.get(T::AudioBanks);
-    ui.label(plain(note, FS_XS, Weight::Regular).color(ink::muted()));
-}
-
-/// Shows the texture outputs of a Conversion: merge, PNG with its mip level, raw parts.
-fn texture_choices(ui: &mut Ui, texts: &Texts, textures: &mut ExtractionTextures) {
-    toggle::checkbox(ui, &mut textures.merge, &texts.get(T::TextureMerge));
-    toggle::checkbox(ui, &mut textures.png, &texts.get(T::TexturePng));
-    let png = textures.png;
-    ui.indent("extraction-texture-mip", |ui| {
-        let largest = &texts.get(T::TextureMipLargest);
-        if toggle::radio(ui, textures.mip == 0, largest, png).clicked() {
-            textures.mip = 0;
-        }
-        ui.horizontal(|ui| {
-            let level_text = &texts.get(T::TextureMipLevel);
-            if toggle::radio(ui, textures.mip > 0, level_text, png).clicked() && textures.mip == 0 {
-                textures.mip = 1;
-            }
-            let mut level = textures.mip.max(1);
-            number::number_field(ui, &mut level, 1..=MAX_MIP_LEVEL, png && textures.mip > 0);
-            if textures.mip > 0 {
-                textures.mip = level;
-            }
-        });
-    });
-    toggle::checkbox(ui, &mut textures.keep_raw, &texts.get(T::TextureRaw));
+    true
 }
 
 /// Shows the refusal with its established installation or unavailable identity boundary.
@@ -315,22 +321,10 @@ pub(super) fn folder_field(ui: &mut Ui, texts: &Texts, folder: Option<&Path>) {
 
 /// Shows the read-only field of a chosen path, with `none` as its hint while none is chosen.
 pub(super) fn path_field(ui: &mut Ui, none: String, folder: Option<&Path>) {
-    let shown = folder.map_or_else(String::new, |folder| folder.display().to_string());
-    let mut text = shown.as_str();
-    let bloom = field::bloom_slot(ui);
-    let frame = field::frame_slot(ui);
-    let edit = TextEdit::singleline(&mut text)
-        .hint_text(plain(none, FS_BODY, Weight::Regular).italics())
-        .font(font(FS_BODY, Weight::Regular))
-        .frame(Frame::NONE.inner_margin(Margin::symmetric(px(SPACE_3), 0)))
-        .min_size(vec2(0.0, ink::target(TOUCH_TARGET)))
-        .desired_width(ui.available_width())
-        .align(Align2::LEFT_CENTER);
-    let response = ui.add(edit);
-    field::paint_frame(ui, frame, response.rect, response.has_focus());
-    if response.has_focus() {
-        field::paint_bloom(ui, bloom, response.rect);
-    }
+    let path = folder.map_or(none, crate::shown_line::path);
+    flieder_egui::feedback::Bounded::new(&path, &path)
+        .show(ui, ui.available_width())
+        .on_hover_text(path);
 }
 
 fn confirm(ui: &mut Ui, model: &Model, setup: &mut ExtractionSetup) -> Option<Action> {

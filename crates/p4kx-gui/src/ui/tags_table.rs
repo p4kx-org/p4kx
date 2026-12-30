@@ -19,7 +19,7 @@ use crate::theme::desktop::{
 use crate::theme::ink;
 use crate::theme::tags_metrics::{TAGS_GUID_WIDTH, TAGS_LEGACY_WIDTH, TAGS_NAME_MIN_WIDTH};
 use crate::theme::tokens::Weight;
-use crate::widgets::rows::{RowState, focus_inside, paint_divider, paint_row, row_weight};
+use crate::widgets::rows::{RowState, paint_divider, paint_row, row_weight};
 use crate::widgets::text::{caps, line, paint_left, paint_right, plain};
 use crate::widgets::tooltip;
 use crate::{TagRow, TagsText, TagsView, Texts};
@@ -226,7 +226,7 @@ impl Cell<'_, '_> {
                 false
             }
         };
-        focus_inside(ui.painter(), rect, &response);
+        flieder_egui::ViewTheme::focus_inside(ui, &response);
         (response, toggled)
     }
 

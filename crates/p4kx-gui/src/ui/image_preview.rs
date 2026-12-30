@@ -58,7 +58,7 @@ fn mip_selector(
             tooltip::line(ui, origin_text(texts, &origins.mip_label));
         });
     }
-    ui.add_space(IMAGE_SELECTOR_GAP);
+    ui.add_space((IMAGE_SELECTOR_GAP - ui.spacing().item_spacing.y).max(0.0));
     clicked
 }
 
@@ -68,7 +68,16 @@ pub(super) fn show(ui: &mut Ui, texts: &Texts, path: &str, image: &ImagePreview)
     let path_arg = || ("path", FluentValue::from(path.to_owned()));
     let status = image.status();
     if let ImageStatus::Opened(info, _) = status {
-        let rect = facts(ui, texts, image.serial(), info).show(ui);
+        let rect = facts(ui, texts, image.serial(), info).show_with(
+            ui,
+            texts,
+            image.header_provenance().is_some(),
+            |ui| {
+                if let Some(origins) = image.header_provenance() {
+                    header_origins(ui, texts, info, origins);
+                }
+            },
+        );
         if let Some(origins) = image.header_provenance() {
             let response = ui.interact(rect, ui.scope_id().with("texture-origins"), Sense::hover());
             tooltip::hover(response, |ui| header_origins(ui, texts, info, origins));

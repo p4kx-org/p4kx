@@ -1,14 +1,12 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use crate::theme::desktop::{AUDIO_CONTROL_GAP, SLIDER_HIT_HEIGHT};
-use crate::theme::ink;
-use crate::theme::tokens::{FS_XS, Weight};
-use crate::widgets::slider::{Steps, slider};
-use crate::widgets::text::{line, paint_left, plain};
+use crate::theme::desktop::AUDIO_CONTROL_GAP;
 use crate::widgets::toggle::checkbox;
 use crate::{Control, ModelText, Playback, Texts};
-use egui::{Sense, Ui, vec2};
+use egui::Ui;
+use egui::emath::Numeric;
+use flieder_egui::inputs::{Change, Scale, Slider};
 use p4kx_extraction::model::{AimDirection, AimMotion, AimTarget};
 
 const DEFAULT_TARGET: [f32; 3] = [0.0, 5.0, 1.6];
@@ -100,8 +98,15 @@ fn target(ui: &mut Ui, texts: &Texts, timed: bool, mut path: AimTarget) -> Optio
     let mut point = if edit_end { end? } else { start };
     let width = ((-2.0_f32).mul_add(AUDIO_CONTROL_GAP, ui.available_width()) / 3.0).max(0.0);
     let mut changed = false;
-    for (value, label) in point.iter_mut().zip(["X", "Y", "Z"]) {
-        if let Some(new) = adjust(ui, texts, label, *value, Axis::Metres, width) {
+    for (index, (value, label)) in point.iter_mut().zip(["X", "Y", "Z"]).enumerate() {
+        if let Some(new) = adjust(
+            ui,
+            texts,
+            label,
+            *value,
+            Axis::Metres(index, edit_end),
+            width,
+        ) {
             *value = new;
             changed = true;
         }
@@ -132,9 +137,9 @@ fn angles(ui: &mut Ui, texts: &Texts, direction: AimDirection) -> Option<Control
     AimDirection::new(horizontal.unwrap_or(yaw), vertical.unwrap_or(pitch)).map(Control::Aim)
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, Hash)]
 enum Axis {
-    Metres,
+    Metres(usize, bool),
     Yaw,
     Pitch,
 }
@@ -148,38 +153,29 @@ fn adjust(
     width: f32,
 ) -> Option<f32> {
     let (limit, unit, step) = match axis {
-        Axis::Metres => (METRES, " m", 0.1),
+        Axis::Metres(..) => (METRES, " m", 0.1),
         Axis::Yaw => (180.0, "°", 1.0),
         Axis::Pitch => (90.0, "°", 1.0),
     };
-    let format = |v| {
-        format!(
-            "{label} {}{unit}",
-            crate::format::decimal_pair(v, texts.language())
-        )
-    };
-    let reserved = line(ui, plain(format(-limit), FS_XS, Weight::Regular), width)
-        .size()
-        .x
-        .min(width / 2.0);
-    let value_text = format(value);
-    let galley = line(ui, plain(&value_text, FS_XS, Weight::Regular), reserved);
-    let span = limit * 2.0;
-    let steps = Steps {
-        step: step / span,
-        page: 10.0 * step / span,
-    };
-    let (rect, _) = ui.allocate_exact_size(
-        vec2(reserved, ink::target(SLIDER_HIT_HEIGHT)),
-        Sense::hover(),
-    );
-    paint_left(ui, rect, galley, ink::text());
-    let (_, chosen) = slider(
-        ui,
-        (label, &value_text),
-        (value + limit) / span,
-        steps,
-        (width - reserved - AUDIO_CONTROL_GAP).max(0.0),
-    );
-    chosen.map(|fraction| (fraction.mul_add(span, -limit) * 100.0).round() / 100.0)
+    let limit = f64::from(limit);
+    let scale = Scale::try_new(-limit..=limit, step).ok()?;
+    let id = ui.make_persistent_id(("aim", axis));
+    let event = ui
+        .vertical(|ui| {
+            ui.set_width(width);
+            let format = |v| {
+                format!(
+                    "{}{unit}",
+                    crate::format::decimal_pair(f32::from_f64(v), texts.language())
+                )
+            };
+            Slider::new(id, label, scale)
+                .seek_on_press()
+                .show_phased(ui, f64::from(value), format)
+        })
+        .inner;
+    match event {
+        Some(Change::Commit { value, .. }) => Some(f32::from_f64(value)),
+        _ => None,
+    }
 }

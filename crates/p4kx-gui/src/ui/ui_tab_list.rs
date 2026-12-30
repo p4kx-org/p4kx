@@ -8,14 +8,14 @@ use flieder_egui::i18n::FluentValue;
 
 use super::list_footer;
 use super::model_export_outcome::no_record;
-use super::search::{eyebrow, field};
+use super::search::{self, Search, eyebrow};
 use super::ui_tab::{danger, loading, message, warning};
 use crate::theme::desktop::{ROW_FONT, SCROLLBAR_THIN, TOOLBAR_PADDING, TREE_PADDING_LEFT};
 use crate::theme::ink;
 use crate::theme::tokens::{FS_SM, SPACE_2, Weight};
 use crate::theme::ui_metrics::UI_ROW_HEIGHT;
 use crate::widgets::frames::px;
-use crate::widgets::rows::{RowState, focus_inside, paint_row, row_weight};
+use crate::widgets::rows::{RowState, paint_row, row_weight};
 use crate::widgets::text::{line, paint_left, plain};
 use crate::widgets::tooltip;
 use crate::{Model, Texts, UiFilesStatus, UiMode, UiScreensStatus, UiText, format};
@@ -37,7 +37,7 @@ struct RowData<'a> {
 /// Shows the search field of the list the mode shows.
 fn search(ui: &mut Ui, model: &mut Model) {
     let texts = model.texts();
-    let label = eyebrow(&texts.get(UiText::SearchLabel));
+    let label = texts.get(UiText::SearchLabel);
     let hint = texts.get(match model.ui().mode() {
         UiMode::Files => UiText::FilesHint,
         UiMode::Ships => UiText::ShipsHint,
@@ -47,8 +47,26 @@ fn search(ui: &mut Ui, model: &mut Model) {
         .inner_margin(Margin::same(px(TOOLBAR_PADDING)))
         .show(ui, |ui| {
             ui.horizontal(|ui| {
-                let label = ui.label(label);
-                field(ui, &mut text, &hint, label.id)
+                Search::new(
+                    "ui_tab_list-filter",
+                    texts,
+                    &label,
+                    &hint,
+                    &search::shown(
+                        texts,
+                        match model.ui().mode() {
+                            UiMode::Files => match model.ui().files_status() {
+                                UiFilesStatus::Ready(list) => list.shown_len(),
+                                _ => 0,
+                            },
+                            UiMode::Ships => {
+                                model.ui().ships().map_or(0, crate::ShipList::shown_len)
+                            }
+                        },
+                    ),
+                )
+                .show(ui, &mut text, None)
+                .changed()
             })
             .inner
         })
@@ -272,7 +290,7 @@ fn paint(ui: &mut Ui, row: &RowData<'_>) -> bool {
         (inner.width() - SPACE_2).max(0.0),
     );
     paint_left(ui, lower, second, ink::muted());
-    focus_inside(ui.painter(), rect, &response);
+    flieder_egui::ViewTheme::focus_inside(ui, &response);
     tooltip::hover(response.clone(), |ui| {
         tooltip::line(ui, &*row.tip);
     });

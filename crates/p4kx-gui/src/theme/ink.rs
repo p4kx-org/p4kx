@@ -8,6 +8,7 @@ use std::cell::Cell;
 use egui::{Color32, Shadow};
 use flieder_egui::appearance::colour;
 use flieder_egui::design::{Density, Mode, Palette, Rgb, Surfaces, Theme};
+use flieder_egui::{Motion, ViewTheme};
 
 use super::palette as base;
 
@@ -43,55 +44,40 @@ const fn rgb(value: Color32) -> Rgb {
 
 #[derive(Clone, Copy)]
 struct Frame {
-    palette: Palette,
+    view: ViewTheme,
     branded: bool,
-    density: Density,
 }
 
 thread_local! {
-    static FRAME: Cell<Frame> = Cell::new(Frame {
-        palette: Palette::brand(Mode::Dark),
+    static FRAME: Cell<Frame> = const { Cell::new(Frame {
+        view: ViewTheme::new(Palette::brand(Mode::Dark), Density::Comfortable, Motion::Standard),
         branded: true,
-        density: Density::Comfortable,
-    });
+    }) };
 }
 
 /// Bounds access to the synchronous paint pass, including nested windows and unwinding.
-pub(super) fn scoped<T>(
-    palette: Palette,
-    branded: bool,
-    density: Density,
-    paint: impl FnOnce() -> T,
-) -> T {
+pub(super) fn scoped<T>(view: ViewTheme, branded: bool, paint: impl FnOnce() -> T) -> T {
     struct Restore(Frame);
     impl Drop for Restore {
         fn drop(&mut self) {
             FRAME.set(self.0);
         }
     }
-    let _restore = Restore(FRAME.replace(Frame {
-        palette,
-        branded,
-        density,
-    }));
+    let _restore = Restore(FRAME.replace(Frame { view, branded }));
     paint()
 }
 
 pub(crate) fn palette() -> Palette {
-    FRAME.get().palette
+    FRAME.get().view.palette
 }
 
 pub(crate) fn branded() -> bool {
     FRAME.get().branded
 }
 
-pub(crate) fn shared_actions() -> bool {
-    branded() || density() != Density::Comfortable
-}
-
 pub(crate) fn target(minimum: f32) -> f32 {
-    let density = FRAME.get().density;
-    if shared_actions() {
+    let density = FRAME.get().view.density;
+    if branded() || density != Density::Comfortable {
         minimum.max(density.target())
     } else {
         minimum
@@ -99,19 +85,11 @@ pub(crate) fn target(minimum: f32) -> f32 {
 }
 
 pub(crate) fn density() -> Density {
-    FRAME.get().density
+    FRAME.get().view.density
 }
 
 pub(crate) fn gap() -> f32 {
-    FRAME.get().density.gap()
-}
-
-pub(crate) fn disabled(colour: Color32, opacity: f32) -> Color32 {
-    if branded() || palette().mode.is_contrast() {
-        colour
-    } else {
-        colour.gamma_multiply(opacity)
-    }
+    FRAME.get().view.density.gap()
 }
 
 pub(crate) fn edge() -> f32 {
@@ -142,7 +120,7 @@ pub(crate) fn layout_key(ui: &egui::Ui) -> LayoutKey {
         text: text(),
         panel: panel(),
         branded: branded(),
-        density: flieder_egui::design::DensityPreference::fixed(FRAME.get().density),
+        density: flieder_egui::design::DensityPreference::fixed(FRAME.get().view.density),
     }
 }
 
@@ -154,21 +132,9 @@ pub(crate) fn accent_fill() -> Color32 {
     colour(palette().accent_fill)
 }
 
+#[cfg(test)]
 pub(crate) fn on_accent() -> Color32 {
     colour(palette().on_accent)
-}
-
-pub(crate) fn accent_hover() -> Color32 {
-    accent().lerp_to_gamma(text(), 0.3)
-}
-
-pub(crate) fn fill_highlight(strength: f32) -> Color32 {
-    let endpoint = if palette().on_accent == Rgb::BLACK {
-        Color32::WHITE
-    } else {
-        Color32::BLACK
-    };
-    accent_fill().lerp_to_gamma(endpoint, strength)
 }
 
 pub(crate) fn text() -> Color32 {
@@ -240,28 +206,12 @@ pub(crate) fn error() -> Color32 {
     colour(palette().error)
 }
 
-pub(crate) const fn danger_fill() -> Color32 {
-    base::DANGER
-}
-
-pub(crate) fn danger_hover() -> Color32 {
-    if palette().mode.is_contrast() {
-        base::DANGER
-    } else {
-        base::DANGER_HOVER
-    }
-}
-
 pub(crate) fn success() -> Color32 {
     colour(palette().success)
 }
 
 pub(crate) fn warning() -> Color32 {
     colour(palette().warning)
-}
-
-pub(crate) fn info() -> Color32 {
-    product(base::INFO_TEXT, text())
 }
 
 fn product(dark: Color32, other: Color32) -> Color32 {
@@ -295,7 +245,7 @@ pub(crate) fn tint(source: Color32, ink: Color32) -> Color32 {
 }
 
 pub(crate) fn glow(shadow: Shadow) -> Shadow {
-    if branded() || palette().mode.is_contrast() {
+    if branded() || palette().mode.is_contrast() || FRAME.get().view.motion == Motion::Reduced {
         return Shadow::NONE;
     }
     let ink = if shadow == super::tokens::GLOW_DANGER_LG {

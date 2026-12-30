@@ -1,20 +1,17 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use egui::{Color32, Frame, Label, Margin, Rect, Role, ScrollArea, Sense, Ui, WidgetInfo, vec2};
+use egui::{Color32, Label, Rect, Role, ScrollArea, Sense, Ui, WidgetInfo, vec2};
 use flieder_egui::i18n::FluentValue;
 
 use super::search::eyebrow;
 use super::segments::Counted;
-use super::ui_tab_toolbar::pack;
 use crate::theme::desktop::{
-    CELL_PADDING_X, FACT_KEY_GAP, FACT_VALUE_SIZE, FACTS_GAP, FACTS_PADDING_X, FACTS_PADDING_Y,
-    ROW_FONT, SCROLLBAR_THIN, TOOLBAR_PADDING, XML_ROW_HEIGHT,
+    CELL_PADDING_X, ROW_FONT, SCROLLBAR_THIN, TOOLBAR_PADDING, XML_ROW_HEIGHT,
 };
 use crate::theme::ink;
-use crate::theme::tokens::{CORNER_SM, FS_SM, SPACE_2, Weight};
+use crate::theme::tokens::{FS_SM, SPACE_2, Weight};
 use crate::theme::ui_metrics::UI_REPORT_MAX_LINES as MAX_REPORT_LINES;
-use crate::widgets::frames::px;
 use crate::widgets::text::{line, paint_left, plain};
 use crate::widgets::tooltip;
 use crate::{
@@ -205,50 +202,13 @@ fn facts(ui: &mut Ui, texts: &Texts, facts: &[(UiText, Fact)]) {
             (*key, value)
         })
         .collect();
-    Frame::NONE
-        .fill(ink::bar())
-        .corner_radius(CORNER_SM)
-        .inner_margin(Margin::symmetric(px(FACTS_PADDING_X), px(FACTS_PADDING_Y)))
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            let names: Vec<String> = shown.iter().map(|(key, _)| texts.get(*key)).collect();
-            let widths: Vec<f32> = names
-                .iter()
-                .zip(&shown)
-                .map(|(name, (_, value))| {
-                    let key = line(ui, eyebrow(name), f32::INFINITY).size().x;
-                    let value = line(
-                        ui,
-                        plain(value, FACT_VALUE_SIZE, Weight::Bold),
-                        f32::INFINITY,
-                    )
-                    .size()
-                    .x;
-                    key + FACT_KEY_GAP + value
-                })
-                .collect();
-            for row in pack(&widths, ui.available_width(), FACTS_GAP) {
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = FACT_KEY_GAP;
-                    for position in row {
-                        let (Some(name), Some((_, value))) =
-                            (names.get(position), shown.get(position))
-                        else {
-                            continue;
-                        };
-                        ui.label(eyebrow(name));
-                        ui.add(
-                            Label::new(
-                                plain(value, FACT_VALUE_SIZE, Weight::Bold).color(ink::strong()),
-                            )
-                            .extend()
-                            .selectable(true),
-                        );
-                        ui.add_space(FACTS_GAP - FACT_KEY_GAP);
-                    }
-                });
-            }
-        });
+    let names: Vec<_> = shown.iter().map(|(key, _)| texts.get(*key)).collect();
+    let values: Vec<_> = names
+        .iter()
+        .zip(&shown)
+        .map(|(name, (_, value))| flieder_egui::feedback::Fact::new(name, value))
+        .collect();
+    let _ = flieder_egui::feedback::Fact::group(ui, ui.make_persistent_id("ui-facts"), &values);
 }
 
 fn report_body(ui: &mut Ui, texts: &Texts, report: Option<&UiReport>) {

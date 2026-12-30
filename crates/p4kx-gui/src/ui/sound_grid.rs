@@ -11,7 +11,7 @@ use crate::theme::desktop::{CELL_PADDING_X, TABLE_HEAD_SIZE, TABLE_HEAD_TRACKING
 use crate::theme::ink;
 use crate::theme::sound_metrics::SOUND_COLUMN_MIN;
 use crate::theme::tokens::Weight;
-use crate::widgets::rows::{RowState, focus_inside, row_weight};
+use crate::widgets::rows::{RowState, row_weight};
 use crate::widgets::scroll_region::{self, Stand};
 use crate::widgets::table_row::RowSlots;
 use crate::widgets::text::{caps, line};
@@ -103,12 +103,13 @@ fn show_table(ui: &mut Ui, grid: &Grid<'_>) -> Option<usize> {
     let hovered = ui.data(|data| data.get_temp::<usize>(hovered_id));
     ui.spacing_mut().item_spacing = Vec2::ZERO;
     let left = ui.max_rect().left();
+    let focus_ui = ui.new_child(egui::UiBuilder::new());
     let mut table = builder(ui, grid);
     if let Some(offset) = region.requested() {
         table = table.vertical_scroll_offset(offset.y);
     }
     let mut outcome = Outcome::default();
-    let output = body(table, grid, (left, hovered), &mut outcome);
+    let output = body(&focus_ui, table, grid, (left, hovered), &mut outcome);
     let stand = Stand {
         offset: output.state.clamped_offset(),
         view: output.inner_rect.size(),
@@ -148,6 +149,7 @@ fn builder<'a>(ui: &'a mut Ui, grid: &Grid<'_>) -> TableBuilder<'a> {
 }
 
 fn body(
+    focus_ui: &Ui,
     table: TableBuilder<'_>,
     grid: &Grid<'_>,
     (left, hovered): (f32, Option<usize>),
@@ -174,7 +176,7 @@ fn body(
                 };
                 let active = grid.selected == Some(index);
                 let state = RowState::of(active, false, hovered == Some(index));
-                let (picked, is_hovered) = show_row(row, texts, state);
+                let (picked, is_hovered) = show_row(focus_ui, row, texts, state);
                 if picked {
                     outcome.clicked = Some(index);
                 }
@@ -206,7 +208,12 @@ fn head_cell(ui: &Ui, salt: &'static str, label: &str, left: f32) {
         );
 }
 
-fn show_row(mut row: TableRow<'_, '_>, texts: &Row, state: RowState) -> (bool, bool) {
+fn show_row(
+    focus_ui: &Ui,
+    mut row: TableRow<'_, '_>,
+    texts: &Row,
+    state: RowState,
+) -> (bool, bool) {
     row.set_hovered(false);
     let (_, normal) = state.colours();
     let active = state == RowState::Active;
@@ -223,14 +230,10 @@ fn show_row(mut row: TableRow<'_, '_>, texts: &Row, state: RowState) -> (bool, b
     }
     let response = row.response();
     if let Some(slots) = slots {
-        slots.paint(&response, state, index % 2 == 1);
+        slots.paint(focus_ui, &response, state, index % 2 == 1);
     }
     response.widget_info(|| WidgetInfo::selected(Role::Row, true, active, &texts.name));
-    focus_inside(
-        &response.ctx.layer_painter(response.layer_id),
-        response.rect,
-        &response,
-    );
+
     (response.clicked(), response.hovered())
 }
 

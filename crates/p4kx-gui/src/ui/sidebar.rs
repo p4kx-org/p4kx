@@ -1,18 +1,17 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use egui::{Margin, Panel, Rect, Sense, Ui, pos2, vec2};
+use egui::{Margin, Panel, Ui};
+use flieder_egui::ControlLayout;
+use flieder_egui::design::ControlRole;
+use flieder_egui::symbol::Glyph;
 
 use super::{channels, regions, tree};
-use crate::theme::desktop::{
-    BUTTON_XS_HEIGHT, PAGE_CHEVRON, SIDEBAR_MAX_WIDTH, SIDEBAR_MIN_WIDTH, SIDEBAR_WIDTH,
+use crate::theme::desktop::{SIDEBAR_MAX_WIDTH, SIDEBAR_MIN_WIDTH, SIDEBAR_WIDTH, WORK_TABS_TOP};
+use crate::theme::window_metrics::{
+    SIDEBAR_COLLAPSE_WIDTH, SIDEBAR_RAIL_INSET, SIDEBAR_RAIL_WIDTH,
 };
-use crate::theme::tokens::SPACE_1;
-use crate::theme::window_metrics::{SIDEBAR_COLLAPSE_WIDTH, SIDEBAR_RAIL_WIDTH};
-use crate::widgets::button::ghost_icon;
 use crate::widgets::frames::{self, px};
-use crate::widgets::pagination::chevron;
-use crate::widgets::tooltip;
 use crate::{Model, Text};
 
 /// Returns whether a window of `width` is too narrow for the sidebar to stand beside the work
@@ -31,14 +30,17 @@ pub(super) fn show(ui: &mut Ui, model: &mut Model) {
             .data(|data| data.get_temp::<bool>(open_id))
             .unwrap_or(false);
     if narrow {
+        let target = ControlLayout::new(ui, ControlRole::Toolbar).minimum.x;
+        let width = SIDEBAR_RAIL_WIDTH.max(2.0f32.mul_add(SIDEBAR_RAIL_INSET, target));
+        let side = px((width - target) / 2.0);
         let rail = Panel::left("side-rail")
-            .frame(
-                frames::sidebar().inner_margin(Margin::same(px((SIDEBAR_RAIL_WIDTH
-                    - crate::theme::ink::target(BUTTON_XS_HEIGHT))
-                .clamp(0.0, 2.0 * SPACE_1)
-                    / 2.0))),
-            )
-            .exact_size(crate::theme::ink::target(SIDEBAR_RAIL_WIDTH))
+            .frame(frames::sidebar().inner_margin(Margin {
+                left: side,
+                right: side,
+                top: px(WORK_TABS_TOP),
+                bottom: side,
+            }))
+            .exact_size(width)
             .show(ui, |ui| {
                 if toggle(ui, model, open) {
                     open = !open;
@@ -74,19 +76,6 @@ fn toggle(ui: &mut Ui, model: &Model, open: bool) -> bool {
     } else {
         Text::SidebarShow
     });
-    let (rect, response) = ui.allocate_exact_size(
-        vec2(
-            ui.available_width(),
-            crate::theme::ink::target(BUTTON_XS_HEIGHT),
-        ),
-        Sense::click(),
-    );
-    ghost_icon(ui, &response, &label, |colour| {
-        let icon = Rect::from_center_size(rect.center(), vec2(PAGE_CHEVRON, PAGE_CHEVRON));
-        chevron(ui, pos2(icon.min.x, icon.min.y), open, colour);
-    });
-    tooltip::hover(response, |ui| {
-        tooltip::line(ui, label.as_str());
-    })
-    .clicked()
+    let icon = if open { Glyph::Collapse } else { Glyph::Expand };
+    crate::widgets::button::symbol(ui, icon, &label).clicked()
 }

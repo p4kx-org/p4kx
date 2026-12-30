@@ -7,7 +7,7 @@ use flieder_egui::i18n::FluentValue;
 
 use super::localization_laid::Laid;
 use super::localization_table::{self, Picked};
-use super::search::{eyebrow, field};
+use super::search::{self, Search};
 use super::{empty, list_footer};
 use crate::theme::desktop::{SPINNER, SPINNER_INLINE, TOOLBAR_PADDING};
 use crate::theme::ink;
@@ -55,7 +55,7 @@ pub(super) fn show(ui: &mut Ui, model: &mut Model) {
 fn toolbar(ui: &mut Ui, model: &mut Model) {
     ui.spacing_mut().item_spacing = vec2(TOOLBAR_PADDING, TOOLBAR_PADDING);
     let texts = model.texts();
-    let label = eyebrow(&texts.get(LocalizationText::Label));
+    let label = texts.get(LocalizationText::Label);
     let hint = texts.get(LocalizationText::Hint);
     let copy_key = texts.get(LocalizationText::CopyKey);
     let copy_text = texts.get(LocalizationText::CopyText);
@@ -70,7 +70,6 @@ fn toolbar(ui: &mut Ui, model: &mut Model) {
     let mut changed = false;
     let mut copy = None;
     ui.horizontal(|ui| {
-        let label = ui.label(label);
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             if button::button(ui, Kind::Ghost, Size::Normal, &copy_text, text_enabled).clicked() {
                 copy = model.localization().selected_text();
@@ -79,12 +78,20 @@ fn toolbar(ui: &mut Ui, model: &mut Model) {
                 copy = model.localization().selected_key().map(str::to_owned);
             }
             ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                changed = field(ui, &mut text, &hint, label.id);
+                changed = Search::new(
+                    "localization-filter",
+                    texts,
+                    &label,
+                    &hint,
+                    &search::shown(texts, tab.shown_len()),
+                )
+                .show(ui, &mut text, None)
+                .changed();
             });
         });
     });
     if let Some(copy) = copy {
-        ui.ctx().copy_text(copy);
+        super::status::copy(ui, copy);
     }
     if changed {
         let ctx = ui.ctx().clone();
@@ -238,6 +245,6 @@ fn copy_shortcut(ui: &Ui, model: &Model) {
         .selected_text()
         .or_else(|| tab.selected_key().map(str::to_owned))
     {
-        ui.ctx().copy_text(text);
+        super::status::copy(ui, text);
     }
 }

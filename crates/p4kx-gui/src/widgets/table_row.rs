@@ -31,7 +31,8 @@ impl RowSlots {
 
     /// Paints the fill of `state` (the zebra stripe when `striped` and at rest), the accent bar of
     /// the active row and the divider across the whole `row`, behind its cells.
-    pub(crate) fn paint(self, row: &Response, state: RowState, striped: bool) {
+    pub(crate) fn paint(self, ui: &Ui, row: &Response, state: RowState, striped: bool) {
+        flieder_egui::ViewTheme::focus_inside(ui, row);
         let painter = row
             .ctx
             .layer_painter(row.layer_id)

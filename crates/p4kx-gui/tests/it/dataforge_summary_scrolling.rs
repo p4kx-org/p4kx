@@ -74,6 +74,11 @@ fn shown(size: [f32; 2]) -> Result<(TempDir, Harness<'static, Model>), Box<dyn E
 
 fn top(harness: &Harness<'_, Model>, label: &str) -> f32 {
     harness.get_by_label(label).rect().min.y
+        - harness
+            .get_by_role_and_label(Role::ScrollView, REGION)
+            .rect()
+            .min
+            .y
 }
 
 #[test]

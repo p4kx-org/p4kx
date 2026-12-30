@@ -149,9 +149,9 @@ pub(crate) fn searched(
     wait_until(&mut harness, |model| model.browser().is_some())?;
     harness.state_mut().set_work_tab(WorkTab::Search);
     harness.run_steps(2);
-    harness.get_by_role(Role::TextInput).click();
+    harness.get_by_role(Role::SearchInput).click();
     harness.run_steps(2);
-    harness.get_by_role(Role::TextInput).type_text(text);
+    harness.get_by_role(Role::SearchInput).type_text(text);
     harness.run_steps(2);
     let label = if language == Language::German {
         "Suchen"

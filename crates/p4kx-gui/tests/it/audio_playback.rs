@@ -177,6 +177,9 @@ fn the_keyboard_moves_the_volume_bar() -> TestResult {
     harness.key_press(Key::ArrowRight);
     harness.step();
     let raised = harness.state().audio_volume();
+    harness.key_press(Key::ArrowUp);
+    harness.step();
+    assert!(near(harness.state().audio_volume(), 0.2));
 
     assert!(near(silent, 0.0), "Home mutes: {silent}");
     assert!(

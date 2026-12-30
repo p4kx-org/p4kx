@@ -60,14 +60,14 @@ fn render(harness: &mut Harness<'_, Model>, name: &str) -> TestResult {
     save(name, width, height, &image.into_raw())
 }
 
-fn list_variants(harness: &mut Harness<'_, Model>, (show, hide): (&str, &str)) -> TestResult {
+fn list_variants(harness: &mut Harness<'_, Model>, base: &str) -> TestResult {
     act_until(
         harness,
         "listing the variants",
-        |harness| harness.get_by_label(show).click(),
+        |harness| crate::entity_variants::disclose(harness, base, egui::accesskit::Action::Expand),
         |model| crate::entity_variants::rows(model).len() == 6,
     )?;
-    harness.get_by_label(hide).focus();
+    harness.get_by_label(base).focus();
     harness.run_steps(2);
     harness.hover_at(egui::pos2(300.0, 150.0));
     harness.event(egui::Event::MouseWheel {
@@ -84,19 +84,9 @@ fn list_variants(harness: &mut Harness<'_, Model>, (show, hide): (&str, &str)) -
 }
 
 fn drawn(size: [f32; 2], tag: &str) -> TestResult {
-    for (language, suffix, show, hide) in [
-        (
-            Language::BritishEnglish,
-            "en-GB",
-            "Show the variants of ACME_Rifle",
-            "Hide the variants of ACME_Rifle",
-        ),
-        (
-            Language::German,
-            "de-DE",
-            "Varianten von ACME_Rifle anzeigen",
-            "Varianten von ACME_Rifle ausblenden",
-        ),
+    for (language, suffix, base) in [
+        (Language::BritishEnglish, "en-GB", "ACME_Rifle, 2 variants"),
+        (Language::German, "de-DE", "ACME_Rifle, 2 Varianten"),
     ] {
         let Some(renderer) = renderer() else {
             return Ok(());
@@ -124,7 +114,7 @@ fn drawn(size: [f32; 2], tag: &str) -> TestResult {
             &format!("entity-variants-folded-{tag}{suffix}.png"),
         )?;
 
-        list_variants(&mut harness, (show, hide))?;
+        list_variants(&mut harness, base)?;
         render(
             &mut harness,
             &format!("entity-variants-open-{tag}{suffix}.png"),

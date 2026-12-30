@@ -4,13 +4,11 @@
 use egui::Ui;
 
 use super::extraction::number;
-use super::extraction_outcome::{list, record_lines};
-use super::record_line::record_line;
+use super::report;
 use super::source_origin;
-use crate::texts::describe_rename;
 use crate::theme::ink;
 use crate::widgets::tooltip;
-use crate::{ExtractionSummary, ExtractionText as T, RecordExportText, RenameText, Texts};
+use crate::{ExtractionSummary, ExtractionText as T, RecordExportText, Texts};
 
 /// Shows converted Record outcomes and the origin of the written count.
 pub(super) fn counts(ui: &mut Ui, texts: &Texts, summary: &ExtractionSummary) {
@@ -50,51 +48,18 @@ pub(super) fn counts(ui: &mut Ui, texts: &Texts, summary: &ExtractionSummary) {
 
 /// Shows Record payload failures, renames and companion publication failures.
 pub(super) fn show(ui: &mut Ui, texts: &Texts, summary: &ExtractionSummary) {
-    let heading = T::SummaryRecordsFailed;
-    let lines = record_lines(
+    report::records(
         ui,
         texts,
-        (summary, heading),
+        (T::SummaryRecordsFailed, T::SummaryRecordFailure),
         summary.record_failures(),
-        |failure| {
-            let line = record_line(
-                texts,
-                T::SummaryRecordFailure,
-                &failure.record_path,
-                &failure.guid,
-                &failure.reason,
-            );
-            (line, Some(failure.reason.len()))
-        },
-    );
-    list(ui, texts, (heading, &lines.lines, lines.reasons()), true);
-    let heading = RenameText::Heading;
-    let renamed = record_lines(
-        ui,
-        texts,
-        (summary, heading),
         summary.records_renamed(),
-        |note| {
-            let reason = describe_rename(texts, note.cause);
-            let line = record_line(
-                texts,
-                RenameText::Line,
-                &note.record_path,
-                &note.guid,
-                &reason,
-            );
-            (line, None)
-        },
     );
-    list(ui, texts, (heading, &renamed.lines, None), true);
-    list(
+    report::plain(
         ui,
         texts,
-        (
-            RecordExportText::SummaryOriginFailures,
-            summary.record_origin_failures(),
-            None,
-        ),
+        RecordExportText::SummaryOriginFailures,
+        summary.record_origin_failures(),
         true,
     );
 }

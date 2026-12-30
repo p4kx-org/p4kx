@@ -25,7 +25,12 @@ use egui_kittest::wgpu::{WgpuTestRenderer, create_render_state};
 use p4kx_gui::{GpuReport, Language, Model, ViewerSupport, install_viewer};
 use viewing::{Site, TestResult, entries, opened_at};
 
-pub(crate) const BACKGROUND: [u8; 3] = [0x14, 0x12, 0x1B];
+pub(crate) const BACKGROUND: [u8; 3] = {
+    use flieder_egui::design::{Mode, Palette};
+
+    let canvas = Palette::brand(Mode::Dark).canvas;
+    [canvas.red, canvas.green, canvas.blue]
+};
 
 pub(crate) fn render_state() -> Option<RenderState> {
     render_state_with(software_wgpu_setup())

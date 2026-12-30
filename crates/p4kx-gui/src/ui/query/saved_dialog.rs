@@ -1,147 +1,124 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use egui::{Align, Align2, Frame, Id, Key, Label, Layout, Margin, TextEdit, Ui, vec2};
+use egui::{Id, Label, Ui};
 use p4kx_settings::{NameProblem, SavedQueries};
 
 use super::super::Requests;
-use super::super::search::eyebrow;
-use crate::theme::desktop::MODAL_GROUP_GAP;
 use crate::theme::ink;
-use crate::theme::tokens::{FS_BODY, FS_SM, SPACE_3, TOUCH_TARGET, Weight, font};
-use crate::widgets::button::{self, Kind, Size};
-use crate::widgets::field;
-use crate::widgets::frames::{self, Tone, px};
+use crate::theme::tokens::{FS_SM, SPACE_3, Weight};
 use crate::widgets::text::plain;
 use crate::{Model, NameNote, QueryText, SavedDialog, Texts, format};
+use flieder_egui::dialog::{self, Choice, FormAnchor, Outcome};
+use flieder_egui::inputs::Edit;
 
-/// Shows the open dialog of the saved Queries: the name to save or rename to, or the question
-/// before a delete.
+/// Records the persistent control to focus when the sheet closes.
+pub(super) fn opener(ui: &Ui, id: Id) {
+    ui.data_mut(|data| data.insert_temp(Id::unique("saved-query-return"), Some(id)));
+}
+
 pub(in crate::ui) fn show(ui: &Ui, model: &mut Model, requests: &mut Requests) {
-    let shown_id = Id::unique("p4kx-saved-dialog-shown");
-    let Some(dialog) = model.query().saved_dialog().cloned() else {
-        ui.data_mut(|data| data.remove::<bool>(shown_id));
+    let open = model.query().saved_dialog();
+    let return_id = Id::unique("saved-query-return");
+    let Some(target) = ui
+        .data_mut(|data| {
+            if open.is_some() {
+                data.get_temp::<Option<Id>>(return_id).flatten()
+            } else {
+                data.remove_temp::<Option<Id>>(return_id).flatten()
+            }
+        })
+        .or_else(|| open.map(|_| crate::ui::query_editor::editor_id()))
+    else {
         return;
     };
-    let first = !ui.data_mut(|data| data.get_temp::<bool>(shown_id).unwrap_or(false));
-    ui.data_mut(|data| data.insert_temp(shown_id, true));
-    let note = model.query().name_note();
+    let anchor = FormAnchor::new(Id::unique("p4kx-saved-dialog"), target);
+    let Some(saved) = open else {
+        let _ = dialog::form_at::<bool>(ui, anchor, false, "", &[], |_| false);
+        return;
+    };
     let texts = model.texts();
-    let (id, title, action, tone) = parts(&dialog);
-    let title = texts.get(title);
-    let close_dialog = texts.get(crate::Text::CloseDialog);
-    let question = match &dialog {
-        SavedDialog::Delete { index } => model.query().saved().get(*index).map(|saved| {
-            texts.format(
-                QueryText::DeleteQuestion,
-                &[("name", saved.name().to_owned().into())],
-            )
-        }),
-        _ => None,
+    let (title, action) = parts(saved);
+    let action = texts.get(action);
+    let palette = ink::palette();
+    let confirm = if matches!(saved, SavedDialog::Delete { .. }) {
+        Choice::destructive(true, &action)
+    } else {
+        Choice::primary(true, &action, &palette)
     };
-    let mut name = match &dialog {
-        SavedDialog::Save { name } | SavedDialog::Rename { name, .. } => Some(name.clone()),
-        SavedDialog::Delete { .. } => None,
+    let cancel = texts.get(QueryText::Cancel);
+    let choices = [Choice::cancel(false, &cancel), confirm];
+    let mut name = match saved {
+        SavedDialog::Save { name } | SavedDialog::Rename { name, .. } => name.clone(),
+        SavedDialog::Delete { .. } => String::new(),
     };
-    let ready = matches!(note, NameNote::Free | NameNote::Replaces);
-    let shown = frames::modal(frames::modal_id(id), tone).show(ui.ctx(), |ui| {
-        crate::widgets::placement::set_body_width(ui, frames::MODAL_BODY_WIDTH);
-        let closed = frames::head(ui, (&title, tone), true, Some(&close_dialog));
-        let submit = body(ui, texts, (name.as_mut(), note, first), question.as_deref());
-        let pressed = foot(ui, texts, (action, ready), tone);
-        (closed, pressed, submit && ready)
+    let result = dialog::form_at(ui, anchor, true, &texts.get(title), &choices, |ui| {
+        content(ui, model, saved, &mut name)
     });
-    frames::modal_decoration(ui.ctx(), shown.response.layer_id, shown.response.rect, tone);
-    let (closed, pressed, submitted) = shown.inner;
-    if let (Some(typed), Some(open)) = (name, model.query_mut().saved_dialog_mut())
-        && let Some(slot) = open.name_mut()
-        && *slot != typed
+    if let Some(slot) = model
+        .query_mut()
+        .saved_dialog_mut()
+        .and_then(SavedDialog::name_mut)
+        && *slot != name
     {
-        *slot = typed;
+        *slot = name;
     }
-    if pressed == Some(true) || submitted {
-        requests.settings_changed |= model.query_mut().submit_saved_dialog();
-    } else if closed || pressed == Some(false) || shown.should_close() {
-        model.query_mut().close_saved_dialog();
-    }
-}
-
-/// Returns the modal id, the title, the action and the tone of `dialog`.
-const fn parts(dialog: &SavedDialog) -> (&'static str, QueryText, QueryText, Tone) {
-    match dialog {
-        SavedDialog::Save { .. } => (
-            "query-save-dialog",
-            QueryText::SaveTitle,
-            QueryText::SaveAction,
-            Tone::Normal,
-        ),
-        SavedDialog::Rename { .. } => (
-            "query-rename-dialog",
-            QueryText::RenameTitle,
-            QueryText::RenameAction,
-            Tone::Normal,
-        ),
-        SavedDialog::Delete { .. } => (
-            "query-delete-dialog",
-            QueryText::DeleteTitle,
-            QueryText::DeleteAction,
-            Tone::Danger,
-        ),
-    }
-}
-
-/// Shows the name field with its note, or the question; returns whether Enter was pressed in
-/// the field.
-fn body(
-    ui: &mut Ui,
-    texts: &Texts,
-    (name, note, first): (Option<&mut String>, NameNote, bool),
-    question: Option<&str>,
-) -> bool {
-    let mut submit = false;
-    if let Some(name) = name {
-        submit = name_field(ui, texts, name, first);
-        if let Some(text) = note_text(texts, note) {
-            let colour = if note == NameNote::Replaces {
-                ink::muted()
-            } else {
-                ink::error()
-            };
-            ui.add_space(SPACE_3);
-            ui.add(Label::new(
-                plain(text, FS_SM, Weight::Regular).color(colour),
-            ));
+    match result {
+        Outcome::Chosen(true) => {
+            requests.settings_changed |= model.query_mut().submit_saved_dialog();
+            if model.query().saved().is_empty() {
+                opener(ui, crate::ui::query_editor::editor_id());
+            }
         }
+        Outcome::Chosen(false) | Outcome::Dismissed => model.query_mut().close_saved_dialog(),
+        Outcome::Pending => {}
     }
-    if let Some(question) = question {
-        ui.add(Label::new(plain(question, FS_SM, Weight::Regular)));
-    }
-    submit
 }
 
-/// Shows the labelled name field, focused when the dialog opens; returns whether Enter was
-/// pressed in it.
-fn name_field(ui: &mut Ui, texts: &Texts, name: &mut String, first: bool) -> bool {
-    let label = ui.label(eyebrow(&texts.get(QueryText::NameLabel)));
-    let bloom = field::bloom_slot(ui);
-    let frame = field::frame_slot(ui);
-    let edit = TextEdit::singleline(name)
-        .char_limit(SavedQueries::MAX_NAME_LEN)
-        .hint_text(plain(texts.get(QueryText::NameHint), FS_BODY, Weight::Regular).italics())
-        .font(font(FS_BODY, Weight::Regular))
-        .frame(Frame::NONE.inner_margin(Margin::symmetric(px(SPACE_3), 0)))
-        .min_size(vec2(0.0, ink::target(TOUCH_TARGET)))
-        .desired_width(ui.available_width())
-        .align(Align2::LEFT_CENTER);
-    let response = ui.add(edit).labelled_by(label.id);
-    field::paint_frame(ui, frame, response.rect, response.has_focus());
-    if response.has_focus() {
-        field::paint_bloom(ui, bloom, response.rect);
+const fn parts(saved: &SavedDialog) -> (QueryText, QueryText) {
+    match saved {
+        SavedDialog::Save { .. } => (QueryText::SaveTitle, QueryText::SaveAction),
+        SavedDialog::Rename { .. } => (QueryText::RenameTitle, QueryText::RenameAction),
+        SavedDialog::Delete { .. } => (QueryText::DeleteTitle, QueryText::DeleteAction),
     }
-    if first {
-        response.request_focus();
+}
+
+fn content(ui: &mut Ui, model: &Model, saved: &SavedDialog, name: &mut String) -> bool {
+    let texts = model.texts();
+    let original = match saved {
+        SavedDialog::Save { .. } => "",
+        SavedDialog::Rename { index, .. } | SavedDialog::Delete { index } => {
+            let Some(query) = model.query().saved().get(*index) else {
+                return false;
+            };
+            query.name()
+        }
+    };
+    if matches!(saved, SavedDialog::Delete { .. }) {
+        ui.label(texts.format(
+            QueryText::DeleteQuestion,
+            &[("name", original.to_owned().into())],
+        ));
+        return true;
     }
-    response.lost_focus() && ui.input(|input| input.key_pressed(Key::Enter))
+    let note = model.query().name_note();
+    let label = texts.get(QueryText::NameLabel);
+    let hint = texts.get(QueryText::NameHint);
+    let message = note_text(texts, note);
+    let error = message.as_deref().filter(|_| note != NameNote::Replaces);
+    let _ = Edit::new(Id::unique("query-name"), &label)
+        .hint(&hint)
+        .error(error)
+        .show_response(ui, name, original);
+    if note == NameNote::Replaces
+        && let Some(message) = message
+    {
+        ui.add_space(SPACE_3);
+        ui.add(Label::new(
+            plain(message, FS_SM, Weight::Regular).color(ink::muted()),
+        ));
+    }
+    matches!(note, NameNote::Free | NameNote::Replaces)
 }
 
 fn note_text(texts: &Texts, note: NameNote) -> Option<String> {
@@ -165,34 +142,4 @@ fn note_text(texts: &Texts, note: NameNote) -> Option<String> {
         }
         NameNote::Problem(NameProblem::BadText) => texts.get(QueryText::NameBadText),
     })
-}
-
-/// Shows the foot: the ghost Cancel and, right of it, `action` as the CTA, or as the filled red
-/// `.btn-danger` in a danger modal. Returns `Some(true)`
-/// for the CTA and `Some(false)` for Cancel.
-fn foot(
-    ui: &mut Ui,
-    texts: &Texts,
-    (action, enabled): (QueryText, bool),
-    tone: Tone,
-) -> Option<bool> {
-    let kind = if tone == Tone::Danger {
-        Kind::Danger
-    } else {
-        Kind::Cta
-    };
-    ui.add_space(MODAL_GROUP_GAP - SPACE_3);
-    frames::foot_rule(ui);
-    let mut pressed = None;
-    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-        let cta = texts.get(action);
-        if button::button(ui, kind, Size::Normal, &cta, enabled).clicked() {
-            pressed = Some(true);
-        }
-        let cancel = texts.get(QueryText::Cancel);
-        if button::button(ui, Kind::Ghost, Size::Normal, &cancel, true).clicked() {
-            pressed = Some(false);
-        }
-    });
-    pressed
 }

@@ -135,6 +135,34 @@ fn a_trigger_lists_its_variants_with_their_source_details_and_plays_one() -> Tes
 }
 
 #[test]
+fn keyboard_exposes_the_selected_sound_sources() -> TestResult {
+    let (_dir, mut host) = opened(Language::BritishEnglish, SIZE, &FakeOutput::default())?;
+    host.state_mut().sounds_mut().set_query("play_multi");
+    select_trigger(&mut host, 0)?;
+    select_playable(&mut host, 1)?;
+    let volume = host.get_by_role_and_label(Role::Slider, "Volume").rect();
+    let facts = host
+        .get_by_role_and_label(Role::Button, "All preview details")
+        .rect();
+    assert!(
+        volume.right() <= facts.right(),
+        "{volume:?} exceeds {facts:?}"
+    );
+    host.get_by_role_and_label(Role::Link, "Show field sources")
+        .focus();
+    host.step();
+    host.key_press(egui::Key::Enter);
+    host.run();
+    let sheet = host.get_by_role_and_label(Role::Dialog, "Show field sources");
+    let _trigger = sheet.get_by_label("Trigger");
+    let _variant = sheet.get_by_label("WEM ID");
+    host.key_press(egui::Key::Escape);
+    host.run();
+    assert!(host.query_by_role(Role::Dialog).is_none());
+    Ok(())
+}
+
+#[test]
 fn the_search_finds_triggers_and_events_by_name() -> TestResult {
     let (_dir, mut harness) = opened(Language::BritishEnglish, SIZE, &FakeOutput::default())?;
 

@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 use egui::{Align, Color32, Label, Layout, Margin, Role, Sense, Ui, WidgetInfo, vec2};
 use flieder_egui::i18n::FluentValue;
 
-use super::search::field;
+use super::search::{self, Search};
 use super::tags_cache::{Cache, Labels, Laid, memo};
 use super::tags_table::{self, Action};
 use super::{empty, list_footer};
@@ -62,12 +62,22 @@ pub(super) fn show(ui: &mut Ui, model: &mut Model) {
 
 fn toolbar(ui: &mut Ui, model: &mut Model, labels: &Labels) {
     ui.spacing_mut().item_spacing = vec2(TOOLBAR_PADDING, TOOLBAR_PADDING);
+    let results = match model.tags().status() {
+        TagsStatus::Ready(view) => search::shown(model.texts(), view.shown_len()),
+        _ => String::new(),
+    };
+    let search = Search::new(
+        "tag-filter",
+        model.texts(),
+        &labels.label,
+        &labels.hint,
+        &results,
+    );
     let tab = model.tags_mut();
     let has_path = tab.selected_path().is_some();
     let has_guid = tab.selected_guid().is_some();
     let mut copy = None;
     ui.horizontal(|ui| {
-        let label = label(ui, &labels.eyebrow);
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             if button::button(ui, Kind::Ghost, Size::Normal, &labels.copy_guid, has_guid).clicked()
             {
@@ -78,7 +88,7 @@ fn toolbar(ui: &mut Ui, model: &mut Model, labels: &Labels) {
                 copy = Some(Copied::Path);
             }
             ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                tab.edit_query(|text| field(ui, text, &labels.hint, label));
+                tab.edit_query(|text| search.show(ui, text, None).changed());
             });
         });
     });
@@ -88,16 +98,8 @@ fn toolbar(ui: &mut Ui, model: &mut Model, labels: &Labels) {
         None => None,
     };
     if let Some(copied) = copied {
-        ui.ctx().copy_text(copied);
+        super::status::copy(ui, copied);
     }
-}
-
-/// Shows the laid-out label text and returns the id that names the widgets it labels.
-fn label(ui: &mut Ui, laid: &Laid) -> egui::Id {
-    let (rect, response) = ui.allocate_exact_size(laid.galley.size(), Sense::hover());
-    response.widget_info(|| WidgetInfo::labeled(Role::Label, true, &*laid.text));
-    paint_left(ui, rect, laid.galley.clone(), ink::muted());
-    response.id
 }
 
 fn body(ui: &mut Ui, model: &Model, cache: &Mutex<Cache>) -> Option<Action> {

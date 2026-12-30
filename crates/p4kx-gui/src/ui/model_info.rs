@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use egui::{Galley, Id, Rect, ScrollArea, Sense, Ui, vec2};
 
-use p4kx_extraction::{FieldOrigin, MaterialSummaryDetailOrigin, MaterialSummaryOrigins};
+use p4kx_extraction::FieldOrigin;
 
 use super::model_info_rows::{Rows, facts, tables};
 use super::{model_preview, source_origin};
@@ -24,6 +24,8 @@ use crate::{
 
 #[path = "model_info_grid.rs"]
 mod grid;
+#[path = "model_info_sources.rs"]
+mod sources;
 
 #[derive(Clone, Copy)]
 struct Origins<'a> {
@@ -130,6 +132,8 @@ impl Laid {
             }
             fact(ui, index, data, key_width, texts, origins);
         }
+        ui.add_space(DETAIL_ROW_GAP);
+        sources::show(ui, texts, self, origins);
         for (index, table) in self.tables.iter().enumerate() {
             ui.add_space(PANEL_TITLE_MARGIN_TOP);
             let size = vec2(
@@ -152,13 +156,8 @@ fn fact(
     Fact { name, key, value }: &Fact,
     key_width: f32,
     texts: &Texts,
-    Origins {
-        model: origins,
-        animation_count,
-    }: Origins<'_>,
+    origins: Origins<'_>,
 ) {
-    let proof = fact_origin(*name, origins);
-
     let height = key.1.size().y.max(value.1.size().y) + DETAIL_ROW_GAP;
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
     let content = rect.with_max_y(rect.bottom() - DETAIL_ROW_GAP);
@@ -180,84 +179,18 @@ fn fact(
         value,
         (on_baseline(value_rect, &value.1), ink::strong()),
     );
-    let proof =
-        proof.or_else(|| (*name == T::Animations).then_some((T::Animations, animation_count)));
-    if value.1.elided || proof.is_some() || matches!(name, T::Materials | T::Chunks) {
+    if value.1.elided || sources::available(*name, origins) {
         tooltip::hover(shown, |ui| {
             if value.1.elided {
                 tooltip::line(ui, value.0.as_str());
             }
-            if let Some((field, origin)) = proof {
+            sources::fields(*name, origins, |field, origin| {
                 source_origin::row(ui, texts, field, origin);
-            }
-            match name {
-                T::Materials => material_origins(
-                    ui,
-                    texts,
-                    origins.map(ModelInfoProvenance::material_library),
-                ),
-                T::Chunks => chunk_count_origins(ui, texts, origins),
-                _ => {}
-            }
+            });
         });
     }
     hairline_below(ui, key_rect);
     hairline_below(ui, value_rect);
-}
-
-fn fact_origin(
-    name: T,
-    origins: Option<&ModelInfoProvenance>,
-) -> Option<(T, Option<&FieldOrigin>)> {
-    let summary = origins.map(ModelInfoProvenance::mesh_summary);
-    let topology = summary.map(|summary| &summary.topology);
-    let (label, origin) = match name {
-        T::Nodes => (name, origins.map(ModelInfoProvenance::node_count)),
-        T::Meshes => (name, topology.and_then(|proof| proof.meshes_by_lod.first())),
-        T::Lods => (name, topology.map(|proof| &proof.lod_count)),
-        T::Geometry => (name, topology.map(|proof| &proof.geometry)),
-        T::Bones => (name, origins.map(ModelInfoProvenance::bone_count)),
-        T::MaterialIds => (
-            T::ListedMaterialIds,
-            summary.map(|proof| &proof.material_ids),
-        ),
-
-        _ => return None,
-    };
-    Some((label, origin))
-}
-
-fn chunk_count_origins(ui: &mut Ui, texts: &Texts, origins: Option<&ModelInfoProvenance>) {
-    let usage = origins.map(ModelInfoProvenance::chunk_usage);
-    for (label, origin) in [
-        (
-            T::ChunksTotal,
-            origins.map(ModelInfoProvenance::chunk_total),
-        ),
-        (T::ChunksRead, usage.map(|origin| &origin.read)),
-        (T::ChunksSkipped, usage.map(|origin| &origin.skipped)),
-        (T::ChunksUnknown, usage.map(|origin| &origin.unknown)),
-    ] {
-        source_origin::row(ui, texts, label, origin);
-    }
-}
-
-fn material_origins(ui: &mut Ui, texts: &Texts, origins: Option<&MaterialSummaryOrigins>) {
-    if let Some(path) = origins.and_then(|summary| summary.path.as_ref()) {
-        source_origin::row(ui, texts, T::Materials, Some(path));
-    }
-    source_origin::row(
-        ui,
-        texts,
-        T::MaterialsStatus,
-        origins.map(|summary| &summary.status),
-    );
-    let (label, origin) = match origins.and_then(|summary| summary.detail.as_ref()) {
-        Some(MaterialSummaryDetailOrigin::Single(origin)) => (T::MaterialSingle, origin),
-        Some(MaterialSummaryDetailOrigin::Count(origin)) => (T::MaterialCount, origin),
-        _ => return,
-    };
-    source_origin::row(ui, texts, label, Some(origin));
 }
 
 #[cfg(test)]
@@ -339,6 +272,52 @@ mod tests {
             widest + laid.key_width + DETAIL_COLUMN_GAP <= ctx.content_rect().width(),
             "{widest} fits next to the key column"
         );
+        Ok(())
+    }
+
+    #[test]
+    fn sources_open_from_the_keyboard_and_return_focus() -> Result<(), Box<dyn std::error::Error>> {
+        use super::{Origins, sources};
+        use crate::{ModelInfoText, Text};
+        use egui::{Key, accesskit::Role};
+        use egui_kittest::{
+            Harness,
+            kittest::{NodeT, Queryable},
+        };
+        let info = info()?;
+        for language in [Language::BritishEnglish, Language::German] {
+            let texts = Texts::new(language);
+            let name = texts.get(Text::FieldSources);
+            let field = texts.get(ModelInfoText::Nodes);
+            let target = format!("{name} · {field}");
+            let mut host = Harness::builder()
+                .with_size([640.0, 400.0])
+                .with_context_setup(crate::theme::apply)
+                .build_ui(|ui| {
+                    let laid = Laid::get(ui, &texts, &info);
+                    sources::show(
+                        ui,
+                        &texts,
+                        &laid,
+                        Origins {
+                            model: None,
+                            animation_count: None,
+                        },
+                    );
+                });
+            host.run();
+            host.get_by_label(&name).focus();
+            host.run();
+            host.key_press(Key::Enter);
+            host.run();
+            host.get_by_role_and_label(Role::Button, &target)
+                .click_accesskit();
+            host.run();
+            host.get_by_role_and_label(Role::ScrollView, &target);
+            host.key_press(Key::Escape);
+            host.run();
+            assert!(host.get_by_label(&name).accesskit_node().is_focused());
+        }
         Ok(())
     }
 }

@@ -11,7 +11,7 @@ use super::moved_path::MovedPath;
 use crate::comparison::kind_rank;
 use crate::theme::desktop::ROW_FONT;
 use crate::theme::tokens::Weight;
-use crate::widgets::chip::{self, Tone};
+use crate::widgets::chip::Tone;
 use crate::widgets::text::{line, paint_left, plain};
 use crate::{ComparisonText, RecordChangeRow, RecordChangeText, RecordChangeView, Text, Texts};
 
@@ -104,7 +104,7 @@ struct Laid {
 #[derive(Clone, Default)]
 pub(super) struct RecordRowCache {
     key: Option<Id>,
-    chips: Vec<Arc<Galley>>,
+    chips: Vec<String>,
     heads: Vec<String>,
     rows: HashMap<(u32, Cell), Laid>,
 }
@@ -123,9 +123,7 @@ impl RecordRowCache {
         if cache.key != Some(key) {
             cache = Self {
                 key: Some(key),
-                chips: KINDS
-                    .map(|(text, _)| chip::galley(ui, &texts.get(text)))
-                    .to_vec(),
+                chips: KINDS.map(|(text, _)| texts.get(text)).to_vec(),
                 heads: heads.iter().map(|&text| texts.get(text)).collect(),
                 rows: HashMap::new(),
             };
@@ -144,8 +142,10 @@ impl RecordRowCache {
     }
 
     /// Returns the chip label of `kind`.
-    pub(super) fn chip(&self, kind: RecordChangeKind) -> Option<Arc<Galley>> {
-        self.chips.get(usize::from(kind_rank(kind))).cloned()
+    pub(super) fn chip(&self, kind: RecordChangeKind) -> Option<&str> {
+        self.chips
+            .get(usize::from(kind_rank(kind)))
+            .map(String::as_str)
     }
 
     /// Returns the text of `cell` of row `id`, laid out `width` wide in `weight`.
