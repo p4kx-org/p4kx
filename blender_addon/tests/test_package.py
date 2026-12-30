@@ -7,8 +7,11 @@ from __future__ import annotations
 
 import copy
 import json
+import subprocess
+import sys
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 
 import pytest
 
@@ -21,6 +24,7 @@ from p4kx_importer import (
     package_paths,
 )
 from p4kx_importer.package import PackageError, PackageTooNewError
+from package_links import symlink_file
 from synthetic import glb, manifest, write_package
 
 
@@ -199,17 +203,49 @@ def test_resolve_file_refuses_what_escapes_the_folder(tmp_path: Path) -> None:
             package.resolve_file(root, escape)
 
 
+@pytest.mark.parametrize("error", [FileExistsError(), PermissionError()])
+def test_unexpected_symlink_errors_propagate(tmp_path: Path, error: OSError) -> None:
+    with (
+        patch.object(Path, "symlink_to", side_effect=error),
+        patch.object(pytest, "skip", side_effect=AssertionError("Unexpected symlink skip")),
+        pytest.raises(type(error)),
+    ):
+        symlink_file(tmp_path / "link", tmp_path / "target")
+
+
 def test_resolve_file_refuses_a_symlink_that_leaves_the_folder(tmp_path: Path) -> None:
     root = tmp_path / "pkg"
     (root / "meshes").mkdir(parents=True)
     outside = tmp_path / "outside"
     outside.mkdir()
-    try:
-        (root / "meshes" / "m0001.glb").symlink_to(outside / "x.glb")
-    except OSError:
-        pytest.skip("symlinks are not available")
+    symlink_file(root / "meshes" / "m0001.glb", outside / "x.glb")
     with pytest.raises(PackageError):
         package.resolve_file(root, "meshes/m0001.glb")
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows directory junctions")
+def test_resolve_file_refuses_a_junction_that_leaves_the_folder(tmp_path: Path) -> None:
+    root = tmp_path / "pkg"
+    root.mkdir()
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "m0001.glb").touch()
+    subprocess.run(
+        [
+            "pwsh", "-NoProfile", "-NonInteractive", "-Command",
+            "New-Item -ItemType Junction -Path meshes "
+            "-Target (Resolve-Path -LiteralPath ../outside).Path -ErrorAction Stop | Out-Null",
+        ],
+        cwd=root,
+        check=True,
+    )
+    junction = root / "meshes"
+    try:
+        assert junction.is_junction() and junction.samefile(outside)
+        with pytest.raises(PackageError, match="outside the package folder"):
+            package.resolve_file(root, "meshes/m0001.glb")
+    finally:
+        junction.rmdir()
 
 
 def test_bad_references_and_values_are_refused() -> None:
