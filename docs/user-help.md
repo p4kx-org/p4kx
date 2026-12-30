@@ -124,6 +124,12 @@ the window stays responsive while it loads.
   file or companion above 256 MiB, is not shown. If the graphics device cannot draw the view or
   is lost, the tab says so and the rest of the window keeps working. Enlarge the preview by
   dragging the divider above it to see more of the model.
+- In narrow previews, use the **…** button (**All preview details**) to read the full
+  values. When field sources are available, the same dialog shows them. In **Sounds**,
+  **Show field sources** opens the sources for the trigger and the selected variant.
+  Press Escape to return to the opener.
+- Wide text, hex, XML and comparison views have horizontal scrollbars. Use the
+  scrollbar of the column you want to move. Keyboard scrolling moves the rows vertically.
 - **Copy** puts the open tab on the clipboard: the text, or the hex rows as shown.
 
 On Windows, Linux and macOS, text copy and paste use the system clipboard. Text copied with
@@ -379,9 +385,8 @@ reading it again.
 `referencing "<GUID or record path>"` selects the Records that refer to a Record, e.g.
 `from Ship referencing "libs/makers/aegis"`.
 
-A Query that cannot run is explained below the editor with its line and column, and the part of
-the Query it concerns is underlined in red, e.g. a mistyped field with the name it probably meant.
-The mark goes away as soon as you change the Query.
+If a Query cannot run, the explanation below the editor gives the line and column.
+For a mistyped field it can also suggest the intended name. Editing the Query clears the message.
 
 While you type, the editor lists the names that fit at the cursor from the DataForge schema: the
 struct names after `from` and inside `[…]` (the struct of the array's elements and every struct

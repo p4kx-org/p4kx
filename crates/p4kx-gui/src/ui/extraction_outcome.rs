@@ -197,7 +197,8 @@ fn details(ui: &mut Ui, texts: &Texts, summary: &ExtractionSummary) {
         ui.colored_label(ink::muted(), note);
     }
     super::extraction_record_lists::counts(ui, texts, summary);
-    let target = summary.target().display().to_string();
+    let raw = summary.target().to_string_lossy();
+    let target = crate::shown_line::full_text(&raw);
     let copy = texts.get(Text::PreviewCopy);
     let heading = texts.get(T::TargetHeading);
     let property = Property::new(
@@ -206,7 +207,7 @@ fn details(ui: &mut Ui, texts: &Texts, summary: &ExtractionSummary) {
         Some(&target),
         "",
     )
-    .copy(&copy, &target)
+    .copy(&copy, &raw)
     .show(ui);
     if let Some(PropertyEvent::Copy(value)) = property {
         super::status::copy(ui, value.to_owned());

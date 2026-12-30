@@ -67,10 +67,10 @@ Die Modulnamen beziehen sich auf dieses Verzeichnis.
 | E1 | `Count::percent` | `ui/task` liefert denselben ganzzahligen Fortschritt für den sichtbaren Text und AccessKit. |
 | E2 | `Task` | Warten, Ausführung, Abbruch und Fehler behalten einen Auftragsnamen. P4KX führt den Abbruch aus. |
 | E3 | `Notice`, `Banner` | `ui/archive_change` bietet das Neuladen an. `ui/ui_tab_toolbar` meldet das Ergebnis einer Aktion. |
-| E4 | `Strip`, `Queue` | `ui/status` priorisiert Problem und Auswahl. Eine Kopierbestätigung enthält keine kopierten Daten. |
+| E4 | `Strip`, `Queue` | `ui/status` priorisiert Problem und Auswahl. Die Kopierbestätigung bleibt vier Sekunden sichtbar und enthält keine kopierten Daten. |
 | E5 | `Surface` | `ui/empty` und `ui/entry_status` unterscheiden leere, wartende, bereite, ladende und fehlgeschlagene Ansichten. |
 | E6 | `Summary`, `ResultState` | `ui/extraction_outcome` zeigt das Ergebnis mit Zählern und getrennten Details. |
-| E7 | `Fact::group` | `ui/ui_tab_detail` ordnet beschriftete Werte nach dem verfügbaren Platz an. |
+| E7 | `Fact::group`, `Property` | `ui/ui_tab_detail` ordnet beschriftete Werte nach dem verfügbaren Platz an. `widgets/summary` öffnet abgeschnittene Werte und Feldquellen in einem Dialog. |
 | E8 | `Property` | Ausgabepfad, Entity und Modellfelder bieten je nach Inhalt Kopieren, Verweis oder Herkunft an. |
 
 ## Vorschau
@@ -92,6 +92,27 @@ Die Modulnamen beziehen sich auf dieses Verzeichnis.
 | G3 | `system::Settings` | `theme/platform` berücksichtigt Eingabegeräte, Systemkontrast und reduzierte Bewegung ohne gespeicherte Farben zu verändern. |
 | G4 | Fluent-Katalog | `texts` löst gemeinsame Bezeichnungen und P4KX-Texte für Deutsch und britisches Englisch auf. |
 | G5 | `Action` im Profiltest | `widgets/button_tests` prüft Messung, Sperre, Maus, Tastatur und AccessKit in vier Modi, drei Dichten und drei Fenster-Skalierungs-Paaren. |
+
+## Grenzen der Version 0.7.0
+
+- **C9, F1 und F2** — Die Tastatur steuert den gemeinsamen vertikalen
+  Ausschnitt. Für breite Zeilen hat jede Spalte eine eigene horizontale
+  Scrollleiste. Die Bibliothek stellt keinen horizontalen Tastatursprung
+  für eine einzelne Spalte bereit.
+- **B6 und F3** — Die Pfeil- und Seitentasten verwenden die P4KX-Schritte.
+  AccessKit meldet für die kontinuierlichen Wiedergaberegler die feine
+  Einrastung des Zeigers. Flieder koppelt diese Werte. Der Host erkennt
+  den Fokus innerhalb der Reglerfläche für die Wiedergabebefehle.
+- **B7** — Die Vorschläge zeigen den Namen und den Typ in einer Zeile.
+  Fehler stehen mit Zeile und Spalte unter dem Editor. Farbige Markierungen
+  im Eingabetext, ein hervorgehobenes Präfix und eine getrennt ausgerichtete
+  Typspalte sind mit dieser Version nicht verfügbar.
+- **B2, B3, B5 und B7** — P4KX verwirft zu lange Änderungen vollständig.
+  Fokus und Auswahl hängen von den internen Editor-IDs ab. Beim Klick in
+  das Vorschlagsfenster behält der Editor den Fokus bis zur Übernahme.
+  Tests sichern diese Bindungen beim Paketwechsel ab.
+
+## Prüfung
 
 Die [Profilprüfung](theme-profiles.md#lokale-prüfung) ergänzt die automatischen
 Tests. `ui::indexed` zählt Zell- und Schlüsselzugriffe bei einer Million Zeilen.

@@ -139,7 +139,7 @@ fn choices(ui: &mut Ui, texts: &Texts, profile: &mut Profile) {
     ) {
         profile.density = selected;
     }
-    ui.checkbox(&mut profile.reduce_motion, label(Message::ReduceMotion));
+    crate::widgets::toggle::checkbox(ui, &mut profile.reduce_motion, label(Message::ReduceMotion));
 }
 
 fn accents(ui: &mut Ui, texts: &Texts, theme: &mut Theme, custom: &mut Option<Rgb>) {

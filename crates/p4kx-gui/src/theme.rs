@@ -145,6 +145,23 @@ fn styled(
     (style, view)
 }
 
+/// Uses the product dimensions only for full-size desktop actions.
+pub(crate) fn desktop_action<T>(ui: &mut Ui, draw: impl FnOnce(&mut Ui) -> T) -> T {
+    if ink::branded() || ink::density() != Density::Comfortable {
+        return draw(ui);
+    }
+    let spacing = ui.spacing_mut();
+    let padding = spacing.button_padding;
+    let height = spacing.interact_size.y;
+    spacing.button_padding = vec2(d::BUTTON_PADDING_X, SPACE_2);
+    spacing.interact_size.y = d::BUTTON_HEIGHT;
+    let result = draw(ui);
+    let spacing = ui.spacing_mut();
+    spacing.button_padding = padding;
+    spacing.interact_size.y = height;
+    result
+}
+
 fn desktop_style(style: &mut Style, view: ViewTheme) {
     let visuals = &mut style.visuals;
     visuals.window_corner_radius = tokens::CORNER_BOX;

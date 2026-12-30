@@ -31,7 +31,7 @@ struct FactsKey {
 /// facts.
 pub(super) fn facts(ui: &mut Ui, texts: &Texts, scene: &Scene) {
     let strip = laid_out_facts(ui, texts, scene);
-    let bar = strip.show(ui);
+    let bar = strip.show(ui, texts);
     let hint_text = texts.get(ModelText::Hint);
     let start = (bar.left() + strip.width()).min(bar.right());
     let area = Rect::from_min_max(
@@ -146,10 +146,7 @@ pub(super) fn canvas(
             UiBuilder::new()
                 .max_rect(bounds)
                 .layout(Layout::top_down(Align::Min)),
-            |ui| {
-                ui.shrink_clip_rect(bounds);
-                Viewport::new(id, &name).show(ui, &texts.get(ModelText::Reset), |_| {})
-            },
+            |ui| Viewport::new(id, &name).show(ui, &texts.get(ModelText::Reset), |_| {}),
         )
         .inner;
     let response = view.response;

@@ -165,7 +165,10 @@ fn a_lost_graphics_device_shows_a_message_and_the_window_keeps_working() -> Test
     window.harness.get_by_label("readme.txt").click();
     window.harness.run_steps(3);
     assert!(
-        window.harness.query_by_label("Data\\readme.txt").is_some(),
+        window
+            .harness
+            .query_by_role_and_label(Role::Label, "Data\\readme.txt")
+            .is_some(),
         "other Entries still preview"
     );
     Ok(())

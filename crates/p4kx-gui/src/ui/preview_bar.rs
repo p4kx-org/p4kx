@@ -83,7 +83,7 @@ pub(super) fn tab_bar(
         .gap;
     let tabs_width = labels
         .iter()
-        .map(|label| button::width(ui, Size::Compact, label) + gap)
+        .map(|label| button::toolbar_width(ui, label) + gap)
         .sum::<f32>();
     let commands = |ui: &mut Ui| controls(ui, (texts, browser), (enabled, copy_text, export));
     let (event, shown) = if tabs_width + width + ui.spacing().item_spacing.x > ui.available_width()
@@ -149,8 +149,8 @@ fn export_text(texts: &Texts, kind: Export) -> String {
 }
 
 fn command_width(ui: &Ui, texts: &Texts, browser: &Browser, export: Option<(Export, bool)>) -> f32 {
-    let next = |label: &str| button::width(ui, Size::Compact, label) + ui.spacing().item_spacing.x;
-    let mut width = button::width(ui, Size::Compact, &texts.get(Text::PreviewCopy));
+    let next = |label: &str| button::toolbar_width(ui, label) + ui.spacing().item_spacing.x;
+    let mut width = button::toolbar_width(ui, &texts.get(Text::PreviewCopy));
     if let Some((kind, _)) = export {
         width += next(&export_text(texts, kind));
     }

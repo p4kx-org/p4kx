@@ -35,9 +35,9 @@ impl Steps {
                 self.page
             } else if take(Key::PageDown) {
                 -self.page
-            } else if take(Key::ArrowRight) {
+            } else if take(Key::ArrowRight) || take(Key::ArrowUp) {
                 self.step
-            } else if take(Key::ArrowLeft) {
+            } else if take(Key::ArrowLeft) || take(Key::ArrowDown) {
                 -self.step
             } else {
                 return None;

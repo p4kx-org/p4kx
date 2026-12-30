@@ -102,7 +102,7 @@ fn draw(ui: &mut Ui, id: Id, title: &str, model: &Model) -> Option<Command> {
     let paths: Vec<_> = model
         .recent()
         .iter()
-        .map(|p| (Id::unique(p), p.display().to_string()))
+        .map(|p| (Id::unique(p), crate::shown_line::path(p)))
         .collect();
     let none = texts.get(Text::RecentNone);
     let mut recent: Vec<_> = paths
@@ -137,7 +137,7 @@ fn draw(ui: &mut Ui, id: Id, title: &str, model: &Model) -> Option<Command> {
         Item::submenu(Command::Archive, &headings[0], &archive),
         Item::submenu(Command::Export, &headings[1], &export),
         if model.record_text_languages().is_empty() {
-            record.disabled()
+            record.disabled_with_tooltip(&labels.need_languages)
         } else {
             record
         },
@@ -165,6 +165,8 @@ struct Labels {
     export: [String; 7],
     reload: String,
     extract: String,
+    need_languages: String,
+    busy: String,
     need_archive: String,
     need_selection: String,
 }
@@ -198,6 +200,8 @@ impl Labels {
             extract: shortcuts::command_hint(ui, shortcuts::EXTRACT_SELECTED, || {
                 texts.get(Text::ShortcutExtractSelected)
             }),
+            need_languages: texts.get(Text::MenuNeedLanguages),
+            busy: texts.get(Text::MenuBusy),
             need_archive: texts.get(Text::MenuNeedArchive),
             need_selection: texts.get(Text::MenuNeedSelection),
         }
@@ -232,7 +236,7 @@ impl Labels {
             if model.folder_conversion_available() {
                 convert
             } else {
-                convert.disabled()
+                convert.disabled_with_tooltip(&self.busy)
             },
             Item::submenu(Command::Recent, list, recent),
             if shortcuts::reload_enabled(model) {

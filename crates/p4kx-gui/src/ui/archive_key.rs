@@ -72,17 +72,27 @@ pub(super) fn show(ui: &Ui, model: &mut Model) {
         shown.response.rect,
         Tone::Normal,
     );
-    let done = shown.inner;
+    let mut done = shown.inner;
+    done.cancel |= shown.should_close();
+    apply(ui, model, text, revealed, done);
+}
+
+fn apply(ui: &Ui, model: &mut Model, text: String, revealed: bool, done: Done) {
+    let rejected = field::exceeds_limit(&text, MAX_CHARACTERS);
     if let Some(open) = model.key_dialog_mut() {
-        open.set_text(text);
+        if rejected {
+            ui.ctx().request_repaint();
+        } else {
+            open.set_text(text);
+        }
         open.set_revealed(revealed);
     }
     if done.remove {
         model.remove_stored_key();
-    } else if done.submit {
+    } else if done.submit && !rejected {
         let ctx = ui.ctx().clone();
         model.submit_key_dialog(move || ctx.request_repaint());
-    } else if done.cancel || shown.should_close() {
+    } else if done.cancel {
         model.close_key_dialog();
     }
 }
@@ -173,17 +183,13 @@ fn key_field(
     let hint = texts.get(ArchiveKeyText::Hint);
     let editor = Edit::new(id, &label).hint(&hint).error(correction);
     if first {
-        ui.memory_mut(|memory| memory.request_focus(id.with("editor")));
+        ui.memory_mut(|memory| memory.request_focus(field::editor_id(id)));
     }
-    let result = if hidden {
+    if hidden {
         editor.masked(ui, text)
     } else {
         editor.show_response(ui, text, "")
-    };
-    if let Some((limit, _)) = text.char_indices().nth(MAX_CHARACTERS) {
-        text.truncate(limit);
     }
-    result
 }
 
 /// Shows whether a key is stored, with the action that removes it; returns whether that was

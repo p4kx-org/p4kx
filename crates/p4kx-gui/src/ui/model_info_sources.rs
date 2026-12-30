@@ -4,9 +4,8 @@
 use super::{Laid, ModelInfoProvenance, Origins, T, source_origin};
 use crate::{Text, Texts};
 use egui::{Id, Ui};
-use flieder_egui::design::Message;
 use flieder_egui::feedback::{Property, PropertyEvent};
-use flieder_egui::{Action, dialog, status};
+use flieder_egui::{Action, status};
 use p4kx_extraction::{FieldOrigin, MaterialSummaryDetailOrigin, MaterialSummaryOrigins};
 
 pub(super) fn available(name: T, origins: Origins<'_>) -> bool {
@@ -38,42 +37,31 @@ pub(super) fn show(ui: &mut Ui, texts: &Texts, laid: &Laid, origins: Origins<'_>
     let title = texts.get(Text::FieldSources);
     let id = ui.make_persistent_id(("model-sources", laid.key.serial));
     let opener = ui.add(Action::link(id, &title));
-    let open = opener.clicked() || ui.data(|d| d.get_temp::<bool>(id)).unwrap_or_default();
-    let keep = dialog::preview(
-        ui,
-        &opener,
-        open,
-        &title,
-        texts.shared(Message::Close),
-        |ui| {
-            let copy = texts.get(Text::PreviewCopy);
-            for (index, fact) in laid.facts.iter().enumerate() {
-                let row = id.with(index);
-                let key = &fact.key.0;
-                let value = &fact.value.0;
-                let mut property = Property::new(row, key, Some(value), value).copy(&copy, value);
-                let source = format!("{title} · {key}");
-                if available(fact.name, origins) {
-                    property = property.source(&source);
-                }
-                let mut expanded = ui.data(|d| d.get_temp::<bool>(row)).unwrap_or_default();
-                match property.show(ui) {
-                    Some(PropertyEvent::Copy(text)) => crate::ui::status::copy(ui, text.to_owned()),
-                    Some(PropertyEvent::Source) => {
-                        expanded = !expanded;
-                        ui.data_mut(|d| d.insert_temp(row, expanded));
-                    }
-                    _ => {}
-                }
-                if expanded {
-                    details(ui, texts, row, &source, fact.name, origins);
-                }
+    crate::widgets::details::show(ui, texts, &opener, &title, |ui| {
+        let copy = texts.get(Text::PreviewCopy);
+        for (index, fact) in laid.facts.iter().enumerate() {
+            let row = id.with(index);
+            let key = &fact.key.0;
+            let value = crate::shown_line::full_text(&fact.value.0);
+            let mut property = Property::new(row, key, Some(&value), "").copy(&copy, &value);
+            let source = format!("{title} · {key}");
+            if available(fact.name, origins) {
+                property = property.source(&source);
             }
-        },
-    );
-    if open {
-        ui.data_mut(|d| d.insert_temp(id, keep));
-    }
+            let mut expanded = ui.data(|d| d.get_temp::<bool>(row)).unwrap_or_default();
+            match property.show(ui) {
+                Some(PropertyEvent::Copy(text)) => crate::ui::status::copy(ui, text.to_owned()),
+                Some(PropertyEvent::Source) => {
+                    expanded = !expanded;
+                    ui.data_mut(|d| d.insert_temp(row, expanded));
+                }
+                _ => {}
+            }
+            if expanded {
+                details(ui, texts, row, &source, fact.name, origins);
+            }
+        }
+    });
 }
 
 fn details(ui: &mut Ui, texts: &Texts, id: Id, source: &str, name: T, origins: Origins<'_>) {

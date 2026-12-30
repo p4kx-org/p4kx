@@ -8,6 +8,7 @@ pub(crate) mod button;
 #[cfg(test)]
 mod button_tests;
 pub(crate) mod chip;
+pub(crate) mod details;
 pub(crate) mod field;
 pub(crate) mod focus;
 pub(crate) mod frames;
@@ -18,6 +19,8 @@ pub(crate) mod rows;
 pub(crate) mod scroll_region;
 pub(crate) mod slider;
 pub(crate) mod summary;
+#[cfg(test)]
+mod summary_tests;
 pub(crate) mod tab;
 pub(crate) mod table_row;
 pub(crate) mod text;

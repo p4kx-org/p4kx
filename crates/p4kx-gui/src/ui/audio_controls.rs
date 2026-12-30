@@ -48,7 +48,7 @@ pub(super) fn controls(
     let duration = player.duration();
     let volume_name = texts.get(AudioText::Volume);
     let mut tracks = |ui: &mut Ui| {
-        let remaining = ui.available_width();
+        let remaining = ui.available_size_before_wrap().x;
         let width = (remaining - ui.spacing().item_spacing.x - SLIDER_WIDTH).max(SLIDER_WIDTH);
         if !duration.is_zero() {
             ui.vertical(|ui| {

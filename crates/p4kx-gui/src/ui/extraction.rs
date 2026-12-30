@@ -51,7 +51,7 @@ enum Action {
 /// Returns whether the three Extraction actions fit in the line of `ui` beside `beside` points of
 /// other controls, with the gaps between them. The widths of the labels are measured once per
 /// language.
-pub(super) fn fit_beside(ui: &Ui, model: &Model, beside: f32) -> bool {
+pub(super) fn fit_beside(ui: &mut Ui, model: &Model, beside: f32) -> bool {
     let id = ui
         .make_persistent_id("extraction-actions-width")
         .with((model.texts().language(), ink::layout_key(ui)));
@@ -59,7 +59,7 @@ pub(super) fn fit_beside(ui: &Ui, model: &Model, beside: f32) -> bool {
         let texts = model.texts();
         let widths = ACTIONS
             .iter()
-            .map(|(_, text, _)| button::width(ui, Size::Normal, &texts.get(*text)))
+            .map(|&(_, text, kind)| button::width(ui, kind, &texts.get(text)))
             .sum();
         ui.data_mut(|data| data.insert_temp(id, widths));
         widths
@@ -74,7 +74,7 @@ pub(super) fn stacked_actions(ui: &mut Ui, model: &mut Model) {
     let running = model.extraction().is_some_and(Extraction::is_running);
     let groups = ACTIONS.map(|(scope, text, kind)| {
         let label = model.texts().get(text);
-        let width = button::width(ui, Size::Normal, &label).ceil();
+        let width = button::width(ui, kind, &label).ceil();
         (scope, kind, text, label, width)
     });
     let id = ui.make_persistent_id("extraction-controls");
@@ -321,7 +321,7 @@ pub(super) fn folder_field(ui: &mut Ui, texts: &Texts, folder: Option<&Path>) {
 
 /// Shows the read-only field of a chosen path, with `none` as its hint while none is chosen.
 pub(super) fn path_field(ui: &mut Ui, none: String, folder: Option<&Path>) {
-    let path = folder.map_or(none, |folder| folder.display().to_string());
+    let path = folder.map_or(none, crate::shown_line::path);
     flieder_egui::feedback::Bounded::new(&path, &path)
         .show(ui, ui.available_width())
         .on_hover_text(path);

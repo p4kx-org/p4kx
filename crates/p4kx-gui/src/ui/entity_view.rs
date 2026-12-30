@@ -179,7 +179,7 @@ fn facts(ui: &mut Ui, texts: &Texts, (scene, interior): (&AssemblyScene, bool)) 
             strip
         }
     };
-    strip.show(ui);
+    strip.show(ui, texts);
 }
 
 fn lay_out(ui: &Ui, texts: &Texts, (scene, interior): (&AssemblyScene, bool)) -> FactsStrip {

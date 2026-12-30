@@ -77,10 +77,21 @@ fn typing_after_select_lists_the_fields_of_the_from_type() -> TestResult {
         ["crew", "mass", "name"],
         "inherited too"
     );
-    for name in ["crew", "mass", "name"] {
+    let options = harness
+        .state()
+        .query()
+        .completion_shown()
+        .ok_or("missing options")?
+        .0;
+    for item in options.candidates() {
+        let name = format!(
+            "{} · {}",
+            item.name(),
+            item.detail().ok_or("missing field type")?
+        );
         assert!(
             harness
-                .query_by_role_and_label(Role::ListBoxOption, name)
+                .query_by_role_and_label(Role::ListBoxOption, &name)
                 .is_some(),
             "option {name}"
         );
@@ -243,14 +254,20 @@ fn announced(harness: &Harness<'_, Model>) -> (Option<bool>, Option<egui::access
     (data.is_expanded(), data.active_descendant())
 }
 
-fn option_id(harness: &Harness<'_, Model>, name: &str) -> egui::accesskit::NodeId {
-    let full = u128::from(
-        harness
-            .get_by_role_and_label(Role::ListBoxOption, name)
-            .accesskit_node()
-            .id(),
-    );
-    egui::accesskit::NodeId(u64::try_from(full >> 64).unwrap_or_default())
+fn option_id(
+    harness: &Harness<'_, Model>,
+    name: &str,
+) -> Result<egui::accesskit::NodeId, Box<dyn Error>> {
+    let option = harness
+        .query_all_by_role(Role::ListBoxOption)
+        .find(|node| {
+            node.accesskit_node()
+                .label()
+                .is_some_and(|label| label.split(" · ").next() == Some(name))
+        })
+        .ok_or("missing option")?;
+    let full = u128::from(option.accesskit_node().id());
+    Ok(egui::accesskit::NodeId(u64::try_from(full >> 64)?))
 }
 
 #[test]
@@ -260,7 +277,7 @@ fn the_editor_points_screen_readers_at_the_active_option() -> TestResult {
     wait_until(&mut harness, |model| !shown(model).is_empty())?;
     assert_eq!(
         announced(&harness),
-        (Some(true), Some(option_id(&harness, "crew"))),
+        (Some(true), Some(option_id(&harness, "crew")?)),
         "open, first option"
     );
 
@@ -268,7 +285,7 @@ fn the_editor_points_screen_readers_at_the_active_option() -> TestResult {
     harness.run_steps(3);
     assert_eq!(
         announced(&harness),
-        (Some(true), Some(option_id(&harness, "mass"))),
+        (Some(true), Some(option_id(&harness, "mass")?)),
         "moved"
     );
 
@@ -358,5 +375,20 @@ fn typing_before_the_names_arrive_opens_the_list_when_they_do() -> TestResult {
     wait_until(&mut harness, |model| !shown(model).is_empty())?;
 
     assert_eq!(shown(harness.state()), ["crew", "mass", "name"], "opened");
+    Ok(())
+}
+
+#[test]
+fn long_queries_leave_the_run_and_save_actions_visible() -> TestResult {
+    let (_dir, mut harness) = opened(&database())?;
+    type_text(&mut harness, &"from Ship select mass\n".repeat(80));
+    harness.run_steps(4);
+    let work = ui::regions(&harness.ctx)
+        .work
+        .ok_or("missing work surface")?;
+    for label in ["Run Query", "Save Query…"] {
+        let rect = harness.get_by_role_and_label(Role::Button, label).rect();
+        assert!(work.contains_rect(rect), "{label} {rect:?} in {work:?}");
+    }
     Ok(())
 }

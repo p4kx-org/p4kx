@@ -39,14 +39,14 @@ pub(super) fn show(ui: &mut Ui, model: &Model) {
     ui.horizontal_centered(|ui| {
         if let Some(path) = model.opening_path() {
             indicator::spinner(ui, SPINNER_INLINE);
-            let path = path.display().to_string();
+            let path = crate::shown_line::path(path);
             item(
                 ui,
                 texts.format(Text::StatusOpening, &[("path", path.into())]),
                 ink::accent(),
             );
         } else if let Some(failure) = model.failure() {
-            let path = failure.path.display().to_string();
+            let path = crate::shown_line::path(&failure.path);
             let text = match &failure.reason {
                 Some(reason) => texts.format(
                     Text::StatusFailed,
@@ -92,7 +92,7 @@ fn browser_items(ui: &mut Ui, texts: &Texts, browser: &Browser) {
     let count = |value: usize| u64::try_from(value).unwrap_or(u64::MAX);
     let number =
         |value: usize| -> FluentValue<'static> { format::number(count(value), language).into() };
-    let path = opened.path().display().to_string();
+    let path = crate::shown_line::path(opened.path());
     if opened.is_dataforge_file() {
         Strip::new(&path, "", "").show(ui);
         return;

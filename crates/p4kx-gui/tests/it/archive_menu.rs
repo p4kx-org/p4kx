@@ -174,3 +174,21 @@ fn f5_does_nothing_while_the_extraction_setup_is_open() -> TestResult {
     assert_eq!(checked(&harness), 1, "the selection stays");
     Ok(())
 }
+
+#[test]
+fn archive_shortcuts_do_not_interrupt_search_input() -> TestResult {
+    let (_dir, mut harness) = opened()?;
+    check_first(&mut harness)?;
+    harness
+        .get_by_role(egui::accesskit::Role::SearchInput)
+        .focus();
+    harness.run_steps(3);
+    harness.key_press_modifiers(Modifiers::COMMAND, Key::E);
+    harness.run_steps(3);
+    assert!(harness.state().extraction_setup().is_none());
+    harness.key_press(Key::F5);
+    harness.run_steps(3);
+    assert!(harness.state().opening_path().is_none());
+    assert_eq!(checked(&harness), 1);
+    Ok(())
+}

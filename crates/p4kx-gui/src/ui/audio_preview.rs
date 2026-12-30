@@ -61,7 +61,14 @@ pub(super) fn show(
     } = named;
     let status = audio.status();
     if let AudioStatus::Opened(info, _) = status {
-        let rect = facts(ui, texts, audio.serial(), info).show(ui);
+        let rect = facts(ui, texts, audio.serial(), info).show_with(
+            ui,
+            texts,
+            audio.header_provenance().is_some(),
+            |ui| {
+                header_origins(ui, texts, audio.header_provenance().and_then(Result::ok));
+            },
+        );
         if let Some(origins) = audio.header_provenance() {
             let response = ui.interact(rect, ui.scope_id().with("wem-origins"), Sense::hover());
             tooltip::hover(response, |ui| header_origins(ui, texts, origins.ok()));

@@ -9,6 +9,11 @@ use super::text::plain;
 use crate::theme::ink;
 use crate::theme::tokens::{FS_XS, REM, Weight};
 
+/// Identifies the inner text input for host focus and selection.
+pub(crate) fn editor_id(field: Id) -> Id {
+    field.with("editor")
+}
+
 /// Keeps the initial value for Escape while the host validates live input.
 pub(crate) fn draft(
     ui: &mut Ui,
@@ -25,8 +30,10 @@ pub(crate) fn draft(
     let initial = saved.as_deref().unwrap_or(current);
     let mut text = current.to_owned();
     let event = editor.show(ui, &mut text, initial);
-    if let Some((end, _)) = limit.and_then(|n| text.char_indices().nth(n)) {
-        text.truncate(end);
+    if limit.is_some_and(|max| exceeds_limit(&text, max)) {
+        text.clear();
+        text.push_str(current);
+        ui.ctx().request_repaint();
     }
     let changed = text != initial;
     if changed && event.is_none() {
@@ -37,6 +44,10 @@ pub(crate) fn draft(
         (text != current).then_some(text),
         changed && event == Some(EditEvent::Commit),
     )
+}
+
+pub(crate) fn exceeds_limit(text: &str, max: usize) -> bool {
+    text.len() > max && text.chars().nth(max).is_some()
 }
 
 /// The `margin-top` of `.field-error`.
@@ -54,4 +65,32 @@ pub(crate) fn error_note(ui: &mut Ui, text: &str) {
         warning_icon(ui, icon, ink::error());
         ui.add(Label::new(plain(text, FS_XS, Weight::Regular).color(ink::error())).wrap());
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use egui::{Id, Key, accesskit::Role};
+    use egui_kittest::{Harness, kittest::Queryable};
+    use flieder_egui::inputs::Edit;
+
+    #[test]
+    fn oversized_insert_keeps_the_existing_suffix() {
+        let mut host = Harness::builder().build_ui_state(
+            |ui, value: &mut String| {
+                let id = Id::unique("exclude");
+                let field = Edit::new(id, "Filter");
+                if let (Some(next), _) = super::draft(ui, id, field, value, Some(5)) {
+                    *value = next;
+                }
+            },
+            "*.xml".to_owned(),
+        );
+        host.get_by_role(Role::TextInput).focus();
+        host.run_steps(2);
+        host.key_press(Key::Home);
+        host.run_steps(2);
+        host.get_by_role(Role::TextInput).type_text("ä");
+        host.run_steps(3);
+        assert_eq!(host.state(), "*.xml");
+    }
 }

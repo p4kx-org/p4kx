@@ -43,14 +43,13 @@ pub(super) fn show(ui: &mut Ui, texts: &Texts, session: &LoadoutSession) -> bool
         [
             line(ui, name.clone(), f32::INFINITY).size().x,
             line(ui, note.clone(), f32::INFINITY).size().x,
-            button::width(ui, Size::Compact, &reset),
+            button::toolbar_width(ui, &reset),
         ],
         ui.available_width(),
     );
     let available = ui.available_width();
-    let controls_width = line(ui, note.clone(), f32::INFINITY).size().x
-        + gap
-        + button::width(ui, Size::Compact, &reset);
+    let controls_width =
+        line(ui, note.clone(), f32::INFINITY).size().x + gap + button::toolbar_width(ui, &reset);
     let title_width = if one_line {
         available - controls_width - gap
     } else {

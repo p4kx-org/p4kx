@@ -90,8 +90,8 @@ fn navigation_width(ui: &Ui, cache: &PaneTexts) -> f32 {
         .position
         .as_ref()
         .map_or(0.0, |position| position.size().x + SPACE_2);
-    let buttons = button::width(ui, Size::Compact, &cache.previous)
-        + button::width(ui, Size::Compact, &cache.next);
+    let buttons =
+        button::toolbar_width(ui, &cache.previous) + button::toolbar_width(ui, &cache.next);
     position + SPACE_2 + buttons
 }
 

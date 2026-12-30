@@ -96,6 +96,11 @@ pub(crate) fn full_text(text: &str) -> String {
     format_text(text, usize::MAX).text
 }
 
+/// Escapes control characters for display while preserving the original filesystem path.
+pub(crate) fn path(path: &std::path::Path) -> String {
+    full_text(&path.to_string_lossy())
+}
+
 fn format_text(text: &str, limit: usize) -> ShownLine {
     let mut shown = ShownLine::default();
     let mut characters = text.chars();

@@ -146,7 +146,7 @@ fn name(ui: &mut Ui, texts: &Texts, pending: &mut Selection) -> bool {
     let first = pending.take_focus();
     let id = egui::Id::unique("output-target-name");
     if first {
-        ui.memory_mut(|memory| memory.request_focus(id.with("editor")));
+        ui.memory_mut(|memory| memory.request_focus(crate::widgets::field::editor_id(id)));
     }
     let (draft, original) = pending.edit_name();
     Edit::new(id, &label)

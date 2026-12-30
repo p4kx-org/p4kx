@@ -5,16 +5,17 @@ use std::ops::Range;
 
 use egui::text::{CCursor, CCursorRange, CharIndex};
 use egui::text_edit::TextEditState;
-use egui::{Id, Key, KeyboardShortcut, LayerId, Modifiers, PopupKind, SurrenderFocusOn, Ui};
+use egui::{Id, Key, KeyboardShortcut, Modifiers, PopupKind, ScrollArea, SurrenderFocusOn, Ui};
 use flieder_egui::feedback::Bounded;
 use flieder_egui::inputs::{Completion, Proposition, Suggestions};
 
 use super::extraction::number;
 use crate::query::{CompletionState, Trigger};
+use crate::theme::desktop::{QUERY_EDITOR_MAX_ROWS, TEXTAREA_PADDING_Y};
 use crate::{Model, QueryText, Texts};
 
 pub(super) fn editor_id() -> Id {
-    Id::unique("p4kx-query").with("editor")
+    crate::widgets::field::editor_id(Id::unique("p4kx-query"))
 }
 
 fn summary(texts: &Texts, completion: &CompletionState) -> String {
@@ -46,7 +47,12 @@ pub(super) fn show(ui: &mut Ui, model: &mut Model, label: &str, hint: &str) -> b
     let status = summary(model.texts(), model.query().completion());
     let (text, list) = model.query_mut().editing();
     let generation = list.generation();
-    let items = propositions(list);
+    let labels = descriptions(list);
+    let items: Vec<_> = labels
+        .iter()
+        .enumerate()
+        .map(|(index, label)| Proposition::new((generation, index), label))
+        .collect();
     let enter = ui.input(|i| i.key_pressed(Key::Enter) && i.modifiers.is_none());
     let before = Id::unique(&*text);
     let intent = suggest(ui, id, label, text, &items, &status);
@@ -93,13 +99,18 @@ pub(super) fn show(ui: &mut Ui, model: &mut Model, label: &str, hint: &str) -> b
     false
 }
 
-fn propositions(list: &CompletionState) -> Vec<Proposition<'_, (u64, usize)>> {
-    let generation = list.generation();
+fn descriptions(list: &CompletionState) -> Vec<String> {
     list.shown()
         .into_iter()
         .flat_map(|(shown, _)| shown.candidates())
-        .enumerate()
-        .map(|(index, candidate)| Proposition::new((generation, index), candidate.name()))
+        .map(|candidate| {
+            let mut label = crate::shown_line::full_text(candidate.name());
+            if let Some(detail) = candidate.detail() {
+                label.push_str(" · ");
+                label.push_str(&crate::shown_line::full_text(detail));
+            }
+            label
+        })
         .collect()
 }
 
@@ -111,8 +122,14 @@ fn suggest(
     items: &[Proposition<'_, (u64, usize)>],
     status: &str,
 ) -> Option<Completion<(u64, usize)>> {
-    let popup = LayerId::new(PopupKind::Popup.order(), id.with("popup"));
+    let rows = f32::from(u16::try_from(QUERY_EDITOR_MAX_ROWS).unwrap_or(u16::MAX));
+    let height = ui
+        .text_style_height(&egui::TextStyle::Body)
+        .mul_add(rows, 2.0 * TEXTAREA_PADDING_Y);
+    // egui resolves focus before the suggestion can accept the click.
+    let popup = egui::LayerId::new(PopupKind::Popup.order(), id.with("popup"));
     let on_popup = !items.is_empty()
+        && ui.input(|input| input.pointer.any_pressed() || input.pointer.any_click())
         && ui
             .ctx()
             .pointer_interact_pos()
@@ -126,7 +143,14 @@ fn suggest(
             )
         })
     });
-    let intent = Suggestions::new(id, label).show(ui, text, items, status);
+    let intent = ScrollArea::vertical()
+        .id_salt(id.with("scroll"))
+        .max_height(height)
+        .auto_shrink([false, true])
+        .show(ui, |ui| {
+            Suggestions::new(id, label).show(ui, text, items, status)
+        })
+        .inner;
     if let Some(previous) = previous {
         ui.ctx()
             .options_mut(|options| options.input_options.surrender_focus_on = previous);
@@ -168,7 +192,8 @@ pub(super) fn diagnostic(ui: &mut Ui, text: &str, span: &Range<usize>) {
     if let Some(range) = shown_span(text, span)
         && let Some(part) = text.get(range)
     {
-        Bounded::new(part, part)
+        let safe = crate::shown_line::full_text(part);
+        Bounded::new(&safe, &safe)
             .highlighted()
             .show(ui, ui.available_width());
     }
@@ -205,6 +230,18 @@ fn shown_span(text: &str, span: &Range<usize>) -> Option<Range<usize>> {
 #[cfg(test)]
 mod tests {
     use super::shown_span;
+
+    #[test]
+    fn diagnostic_exposes_direction_controls_as_text() {
+        use egui_kittest::kittest::Queryable;
+        let sample = "field\u{202e}";
+        let mut host = egui_kittest::Harness::builder().build_ui(|ui| {
+            super::diagnostic(ui, sample, &(0..sample.len()));
+        });
+        host.run();
+        host.get_by_label("field\\u{202E}");
+        assert!(host.query_by_label(sample).is_none());
+    }
 
     #[test]
     fn a_span_is_marked_as_it_is() {

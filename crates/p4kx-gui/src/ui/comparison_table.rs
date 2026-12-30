@@ -157,7 +157,7 @@ fn rows(ui: &mut Ui, model: &Model, cache: &mut ToolbarCache, saving: bool) -> P
     } else {
         0.0
     };
-    let rest = button::width(ui, Size::Normal, &cache.save);
+    let rest = button::width(ui, Kind::Ghost, &cache.save);
     let mut pressed = Pressed::default();
     let mut inline = true;
     let problem = filter_problem(model.texts(), &cache.filter);

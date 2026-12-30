@@ -76,7 +76,7 @@ pub(crate) fn begin(ui: &Ui, (id, label): (Id, impl Fn() -> String), step: f32) 
     }
     let requested = if focus.has_focus() {
         let filter = EventFilter {
-            horizontal_arrows: true,
+            horizontal_arrows: stand.content.x > stand.view.x,
             vertical_arrows: true,
             ..EventFilter::default()
         };
@@ -154,6 +154,9 @@ fn keyboard_offset(ui: &Ui, stand: Stand, step: f32) -> Option<Vec2> {
             return;
         }
         for key in keys {
+            if max.x <= 0.0 && matches!(key, Key::ArrowLeft | Key::ArrowRight) {
+                continue;
+            }
             if input.consume_key(Modifiers::NONE, key) {
                 let at = offset.unwrap_or(stand.offset);
                 offset = Some(match key {

@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use egui::{Id, Key, KeyboardShortcut, Modifiers, PointerButton, Rect, Response, Sense, Ui};
+use egui::{Id, Key, KeyboardShortcut, Modifiers, PointerButton, Response, Sense, Ui};
 use flieder_egui::i18n::FluentValue;
 use p4kx_extraction::Guid;
 
@@ -120,8 +120,8 @@ pub(super) fn show(ui: &mut Ui, texts: &Texts, browser: &Browser) -> Option<Reco
             );
         });
     }
-    let header = facts(ui, texts, generation, ready).show(ui);
-    header_origins(ui, texts, ready, (path_row, header));
+    let strip = facts(ui, texts, generation, ready);
+    header_origins(ui, texts, ready, path_row, &strip);
     if ready.lines().is_empty() {
         frames::preview_body().show(ui, |ui| {
             ui.colored_label(ink::muted(), texts.get(RecordText::NoFields));
@@ -131,12 +131,18 @@ pub(super) fn show(ui: &mut Ui, texts: &Texts, browser: &Browser) -> Option<Reco
     record_lines::show(ui, texts, ready, generation)
 }
 
-fn header_origins(ui: &Ui, texts: &Texts, view: &RecordView, (path_row, header): (Response, Rect)) {
+fn header_origins(
+    ui: &mut Ui,
+    texts: &Texts,
+    view: &RecordView,
+    path_row: Response,
+    strip: &FactsStrip,
+) {
     let origin = view
         .provenance()
         .and_then(Result::ok)
         .map(RecordPreviewProvenance::header);
-    tooltip::hover(path_row, |ui| {
+    let path = |ui: &mut Ui| {
         source_origin::row(
             ui,
             texts,
@@ -144,13 +150,8 @@ fn header_origins(ui: &Ui, texts: &Texts, view: &RecordView, (path_row, header):
             origin.map(|proof| &proof.record_path),
         );
         source_origin::row(ui, texts, RecordText::Name, origin.map(|proof| &proof.name));
-    });
-    let response = ui.interact(
-        header,
-        ui.scope_id().with("record-heading-origins"),
-        Sense::hover(),
-    );
-    tooltip::hover(response, |ui| {
+    };
+    let fields = |ui: &mut Ui| {
         source_origin::row(
             ui,
             texts,
@@ -158,7 +159,18 @@ fn header_origins(ui: &Ui, texts: &Texts, view: &RecordView, (path_row, header):
             origin.map(|proof| &proof.type_name),
         );
         source_origin::row(ui, texts, RecordText::Guid, origin.map(|proof| &proof.guid));
+    };
+    let header = strip.show_with(ui, texts, true, |ui| {
+        path(ui);
+        fields(ui);
     });
+    tooltip::hover(path_row, path);
+    let response = ui.interact(
+        header,
+        ui.scope_id().with("record-heading-origins"),
+        Sense::hover(),
+    );
+    tooltip::hover(response, fields);
 }
 
 pub(super) fn line_origins(

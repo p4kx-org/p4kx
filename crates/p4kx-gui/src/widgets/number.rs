@@ -10,7 +10,6 @@ use crate::{ExtractionText as T, Texts};
 struct Draft {
     confirmed: u32,
     text: String,
-    invalid: bool,
 }
 
 impl Draft {
@@ -18,8 +17,11 @@ impl Draft {
         Self {
             confirmed: value,
             text: value.to_string(),
-            invalid: false,
         }
+    }
+
+    fn valid(&self, maximum: u32) -> bool {
+        parse(&self.text).is_some_and(|value| (1.0..=f64::from(maximum)).contains(&value))
     }
 }
 
@@ -55,12 +57,14 @@ pub(crate) fn mip(
         .filter(|draft| {
             enabled
                 && draft.confirmed == *value
-                && ui.ctx().read_response(id.with("editor")).is_some()
+                && ui
+                    .ctx()
+                    .read_response(crate::widgets::field::editor_id(id))
+                    .is_some()
         })
         .unwrap_or_else(|| Draft::new(*value));
     let label = texts.get(T::TextureMipLevel);
-    let error = draft
-        .invalid
+    let error = (!draft.valid(maximum))
         .then(|| texts.format(T::TextureMipInvalid, &[("max", maximum.into())]));
     ui.add_enabled_ui(enabled, |ui| {
         ui.columns(2, |parts| {
@@ -69,17 +73,9 @@ pub(crate) fn mip(
             let event = editor.show(field, &mut draft.text, f64::from(*value), parse, |n| {
                 level(n).to_string()
             });
-            match event {
-                Some(NumberEvent::Commit(next)) => {
-                    *value = level(next);
-                    draft = Draft::new(*value);
-                }
-                Some(NumberEvent::Invalid(_)) => {
-                    draft.invalid = true;
-                    field.ctx().request_repaint();
-                }
-                Some(NumberEvent::Revert) => draft.invalid = false,
-                _ => {}
+            if let Some(NumberEvent::Commit(next)) = event {
+                *value = level(next);
+                draft = Draft::new(*value);
             }
             let slider = Slider::new(id.with("drag"), &label, scale.with_step_aligned_pages())
                 .seek_on_press();
@@ -91,7 +87,7 @@ pub(crate) fn mip(
             }
         });
     });
-    let accepted = !enabled || !draft.invalid;
+    let accepted = !enabled || draft.valid(maximum);
     if enabled {
         ui.data_mut(|data| data.insert_temp(id, draft));
     }
@@ -100,6 +96,30 @@ pub(crate) fn mip(
 
 #[cfg(test)]
 mod tests {
+    use egui::{Key, Modifiers, accesskit::Role};
+    use egui_kittest::{Harness, kittest::Queryable};
+
+    #[test]
+    fn returning_to_the_saved_mip_clears_the_validation_error() {
+        let texts = crate::Texts::new(crate::Language::BritishEnglish);
+        let mut host = Harness::builder().build_ui_state(
+            |ui, state: &mut (u32, bool)| {
+                state.1 = super::mip(ui, &texts, &mut state.0, 15, true);
+            },
+            (1, true),
+        );
+        for (text, expected) in [("16", (1, false)), ("1", (1, true)), ("15", (15, true))] {
+            host.get_by_role(Role::SpinButton).focus();
+            host.run_steps(2);
+            host.key_press_modifiers(Modifiers::COMMAND, Key::A);
+            host.get_by_role(Role::SpinButton).type_text(text);
+            host.run_steps(2);
+            host.key_press(Key::Enter);
+            host.run_steps(3);
+            assert_eq!(host.state(), &expected, "{text}");
+        }
+    }
+
     #[test]
     fn mip_parser_accepts_only_whole_unsigned_levels() {
         for value in [0, 1, 15, u32::MAX] {

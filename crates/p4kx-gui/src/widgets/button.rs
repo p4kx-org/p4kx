@@ -31,12 +31,29 @@ fn action(id: Id, kind: Kind, size: Size, label: &str) -> Action<'_> {
     }
 }
 
-pub(crate) fn width(ui: &Ui, size: Size, label: &str) -> f32 {
-    action(ui.next_auto_id(), Kind::Ghost, size, label).width(ui)
+pub(crate) fn toolbar_width(ui: &Ui, label: &str) -> f32 {
+    action(ui.next_auto_id(), Kind::Ghost, Size::Compact, label).width(ui)
+}
+
+pub(crate) fn width(ui: &mut Ui, kind: Kind, label: &str) -> f32 {
+    crate::theme::desktop_action(ui, |ui| {
+        let width = action(ui.next_auto_id(), kind, Size::Normal, label).width(ui);
+        if kind == Kind::Cta {
+            let frame = &ui.visuals().widgets;
+            let edge = frame.active.bg_stroke.width - frame.inactive.bg_stroke.width;
+            2.0f32.mul_add(edge.max(0.0), width)
+        } else {
+            width
+        }
+    })
 }
 
 pub(crate) fn button(ui: &mut Ui, kind: Kind, size: Size, label: &str, enabled: bool) -> Response {
-    ui.add_enabled(enabled, action(ui.next_auto_id(), kind, size, label))
+    let draw = |ui: &mut Ui| ui.add_enabled(enabled, action(ui.next_auto_id(), kind, size, label));
+    match size {
+        Size::Normal => crate::theme::desktop_action(ui, draw),
+        Size::Compact => draw(ui),
+    }
 }
 
 pub(crate) fn symbol(ui: &mut Ui, glyph: Glyph, label: &str) -> Response {

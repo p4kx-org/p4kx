@@ -50,11 +50,11 @@ pub(super) fn actions(ui: &mut Ui, model: &Model, labels: &[String; 2]) -> Optio
 }
 
 /// Returns the width both actions take with the gap between them.
-pub(super) fn width(ui: &Ui, labels: &[String; 2]) -> f32 {
+pub(super) fn width(ui: &mut Ui, labels: &[String; 2]) -> f32 {
     let [old, new] = labels;
-    button::width(ui, Size::Normal, old)
+    button::width(ui, Kind::Ghost, old)
         + ui.spacing().item_spacing.x
-        + button::width(ui, Size::Normal, new)
+        + button::width(ui, Kind::Ghost, new)
 }
 
 /// Shows the scope of the setup for the changes of `side` and the Filter that narrows it.

@@ -25,7 +25,7 @@ pub(super) fn show(ui: &mut Ui, model: &mut Model) {
         let settings_width = segments::width(ui, |ui| {
             let _sample = settings(ui, tab, texts);
         });
-        let export_width = button::width(ui, Size::Normal, &texts.get(T::ExportAction));
+        let export_width = button::width(ui, Kind::Cta, &texts.get(T::ExportAction));
         let id = ui.make_persistent_id("character-toolbar");
         super::panes::toolbar(ui, id, |toolbar| {
             let picked = toolbar.group(Id::unique("settings"), settings_width, |ui| {

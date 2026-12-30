@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use egui::Ui;
@@ -42,18 +43,12 @@ pub(super) fn show(
     let channels = model.channels().detected();
     let channel_heading = texts.get(Text::ChannelsHeading);
     let recent_heading = texts.get(Text::MenuRecent);
-    let mut sources: Vec<_> = channels
-        .iter()
-        .map(|channel| {
-            let name = side(texts, channel);
-            (Source::Detected(channel.archive()), name)
-        })
-        .collect();
+    let mut sources = detected(texts, channels);
     sources.extend(
         model
             .recent()
             .iter()
-            .map(|path| (Source::Recent(path), path.display().to_string())),
+            .map(|path| (Source::Recent(path), crate::shown_line::path(path))),
     );
     let selected = sources
         .iter()
@@ -61,7 +56,7 @@ pub(super) fn show(
         .map(|(key, _)| *key);
     let fallback = current.map_or_else(
         || texts.get(ComparisonText::PickArchive),
-        |path| path.display().to_string(),
+        crate::shown_line::path,
     );
     let command = texts.format(ComparisonText::ChooseFile, &[("side", label.into())]);
     let items: Vec<_> = sources
@@ -95,12 +90,62 @@ pub(super) fn show(
     }
 }
 
-fn side(texts: &Texts, channel: &Channel) -> String {
+fn detected<'a>(texts: &Texts, channels: &'a [Channel]) -> Vec<(Source<'a>, String)> {
+    let mut names = HashSet::new();
+    let mut repeated = HashSet::new();
+    for channel in channels {
+        if !names.insert(channel.name()) {
+            repeated.insert(channel.name());
+        }
+    }
+    channels
+        .iter()
+        .map(|channel| {
+            let path = channel.archive();
+            let name = if repeated.contains(channel.name()) {
+                crate::shown_line::path(path)
+            } else {
+                crate::shown_line::full_text(channel.name())
+            };
+            (Source::Detected(path), side(texts, name, channel))
+        })
+        .collect()
+}
+
+fn side(texts: &Texts, name: String, channel: &Channel) -> String {
     texts.format(
         ComparisonText::Side,
         &[
-            ("channel", channel.name().to_owned().into()),
+            ("channel", name.into()),
             ("build", build_label(texts, channel.build()).into()),
         ],
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::{Language, Texts};
+
+    #[test]
+    fn installations_with_the_same_channel_and_build_have_distinct_labels() -> std::io::Result<()> {
+        let root = tempfile::tempdir()?;
+        let mut paths = p4kx_channels::SearchPaths::default();
+        for folder in ["A", "B"] {
+            let channel = root.path().join(folder).join("LIVE");
+            std::fs::create_dir_all(&channel)?;
+            let archive = channel.join("Data.p4k");
+            std::fs::write(&archive, [])?;
+            paths.manual_archives.push(archive);
+        }
+        let channels = p4kx_channels::detect(&paths);
+        for language in [Language::German, Language::BritishEnglish] {
+            let options = super::detected(&Texts::new(language), &channels);
+            let [first, second] = options.as_slice() else {
+                panic!("expected two installations")
+            };
+            assert_ne!(first.0, second.0);
+            assert_ne!(first.1, second.1);
+        }
+        Ok(())
+    }
 }

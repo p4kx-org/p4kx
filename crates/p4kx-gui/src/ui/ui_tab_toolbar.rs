@@ -188,7 +188,7 @@ fn choices(ui: &mut Ui, model: &Model, width: f32) -> Chosen {
     let texts = model.texts();
     let slots = slots(model);
     let export = texts.get(UiText::Export);
-    let button_width = button::width(ui, Size::Normal, &export);
+    let button_width = button::width(ui, Kind::Cta, &export);
     ui.set_max_width(width);
     let groups: Vec<_> = slots
         .iter()

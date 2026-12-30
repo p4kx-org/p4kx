@@ -10,6 +10,7 @@ mod about_text;
 mod archive_key_text;
 mod assembly_export_text;
 mod audio_text;
+mod base_ids;
 mod basetool_text;
 mod catalog_text;
 mod change_extraction_text;
@@ -247,6 +248,12 @@ pub enum Text {
     Workspace,
     /// Tab title with a formatted count.
     CountedTab,
+    /// Reason the Record text menu is unavailable.
+    MenuNeedLanguages,
+    /// Reason folder conversion is unavailable.
+    MenuBusy,
+    /// Title of the complete preview metadata.
+    PreviewFacts,
     /// The preview tab that shows text.
     PreviewTabText,
     /// The preview tab that shows hexadecimal bytes.
