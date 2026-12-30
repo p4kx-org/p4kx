@@ -37,14 +37,7 @@ pub(crate) fn toolbar_width(ui: &Ui, label: &str) -> f32 {
 
 pub(crate) fn width(ui: &mut Ui, kind: Kind, label: &str) -> f32 {
     crate::theme::desktop_action(ui, |ui| {
-        let width = action(ui.next_auto_id(), kind, Size::Normal, label).width(ui);
-        if kind == Kind::Cta {
-            let frame = &ui.visuals().widgets;
-            let edge = frame.active.bg_stroke.width - frame.inactive.bg_stroke.width;
-            2.0f32.mul_add(edge.max(0.0), width)
-        } else {
-            width
-        }
+        action(ui.next_auto_id(), kind, Size::Normal, label).width(ui)
     })
 }
 

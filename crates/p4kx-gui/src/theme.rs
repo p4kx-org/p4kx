@@ -74,8 +74,17 @@ const TOOLTIP_DELAY: f32 = 0.5;
 pub fn apply(ctx: &Context) {
     ctx.set_fonts(fonts());
     appearance::install(ctx);
-    ctx.set_theme(Theme::Dark);
-    ctx.set_style_of(Theme::Dark, style());
+    let theme = ctx.system_theme().unwrap_or(Theme::Dark);
+    ctx.set_theme(theme);
+    let mode = Profile::default().resolve(ctx);
+    let (style, _) = styled(
+        Design::Flieder,
+        mode,
+        DESKTOP_DENSITY,
+        false,
+        Settings::default(),
+    );
+    ctx.set_style_of(theme, style);
 }
 
 /// Installs the shared faces while preserving script and fixed-width fallbacks.
@@ -86,7 +95,7 @@ pub fn fonts() -> FontDefinitions {
     fonts
 }
 
-/// Returns the fixed Flieder Dark startup style.
+/// Returns the dark fallback style for hosts without a system signal.
 #[must_use]
 pub fn style() -> Style {
     styled(
@@ -166,7 +175,7 @@ fn desktop_style(style: &mut Style, view: ViewTheme) {
     let visuals = &mut style.visuals;
     visuals.window_corner_radius = tokens::CORNER_BOX;
     visuals.menu_corner_radius = tokens::CORNER_TILE;
-    visuals.window_shadow = ink::scoped(view, false, || ink::glow(tokens::GLOW_PRIMARY_LG));
+    visuals.window_shadow = ink::scoped(view, false, None, || ink::glow(tokens::GLOW_PRIMARY_LG));
     visuals.popup_shadow = if view.palette.mode.is_contrast() || view.motion == Motion::Reduced {
         egui::Shadow::NONE
     } else {
@@ -232,9 +241,12 @@ pub(crate) fn paint<T>(
         },
         |frame| frame.view,
     );
-    ink::scoped(view, design == Design::Flieder, || {
-        draw(ui, cached.is_none())
-    })
+    ink::scoped(
+        view,
+        design == Design::Flieder,
+        ui.visuals().table.hovered_row_fill,
+        || draw(ui, cached.is_none()),
+    )
 }
 
 fn install_view(

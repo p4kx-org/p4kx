@@ -55,7 +55,7 @@ pub(super) fn tabs(ui: &mut Ui, model: &mut Model) {
     }
     let id = ui.make_persistent_id("comparison-lists");
     let title = texts.get(ComparisonText::TabComparison);
-    if let Some(list) = tab::tabs(ui, id, &title, view.list(), &labels)
+    if let Some(list) = tab::tabs(ui, id, tab::Placement::Panel, &title, view.list(), &labels)
         && let Some(view) = model.comparison_mut().view_mut()
     {
         view.show_list(list);

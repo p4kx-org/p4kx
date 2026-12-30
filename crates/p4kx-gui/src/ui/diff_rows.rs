@@ -6,10 +6,11 @@ use flieder_egui::i18n::FluentValue;
 use flieder_egui::reading::Mark;
 use p4kx_comparison::LineKind;
 
-use super::reading::{Page, Row};
+use super::reading::{Columns, Page, Row};
 use crate::shown_line::display;
 use crate::{
-    ComparisonSide, DiffCell, DiffDocument, DiffHunk, DiffRow, DiffText, ScrollText, Texts,
+    ComparisonSide, ComparisonText, DiffCell, DiffDocument, DiffHunk, DiffRow, DiffText,
+    ScrollText, Texts,
 };
 
 const SIDES: [ComparisonSide; 2] = [ComparisonSide::Old, ComparisonSide::New];
@@ -25,7 +26,15 @@ pub(super) struct Rows<'a> {
 pub(super) fn show(ui: &mut Ui, rows: &Rows<'_>) {
     let id = ui.make_persistent_id(("comparison-diff-rows", rows.generation));
     let total = rows.document.rows().len();
-    let page = Page::numbered(ui, id, total, rows.document.line_count() as usize).paired();
+    let names =
+        [ComparisonText::OldArchive, ComparisonText::NewArchive].map(|key| rows.texts.get(key));
+    let page = Page::numbered(
+        ui,
+        id,
+        total,
+        rows.document.line_count() as usize,
+        Columns::Pair(names),
+    );
     page.show(
         ui,
         &rows.texts.get(ScrollText::Diff),

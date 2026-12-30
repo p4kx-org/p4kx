@@ -45,6 +45,7 @@ const fn rgb(value: Color32) -> Rgb {
 #[derive(Clone, Copy)]
 struct Frame {
     view: ViewTheme,
+    hover: Option<Color32>,
     branded: bool,
 }
 
@@ -52,18 +53,28 @@ thread_local! {
     static FRAME: Cell<Frame> = const { Cell::new(Frame {
         view: ViewTheme::new(Palette::brand(Mode::Dark), Density::Comfortable, Motion::Standard),
         branded: true,
+        hover: None,
     }) };
 }
 
 /// Bounds access to the synchronous paint pass, including nested windows and unwinding.
-pub(super) fn scoped<T>(view: ViewTheme, branded: bool, paint: impl FnOnce() -> T) -> T {
+pub(super) fn scoped<T>(
+    view: ViewTheme,
+    branded: bool,
+    hover: Option<Color32>,
+    paint: impl FnOnce() -> T,
+) -> T {
     struct Restore(Frame);
     impl Drop for Restore {
         fn drop(&mut self) {
             FRAME.set(self.0);
         }
     }
-    let _restore = Restore(FRAME.replace(Frame { view, branded }));
+    let _restore = Restore(FRAME.replace(Frame {
+        view,
+        hover,
+        branded,
+    }));
     paint()
 }
 
@@ -178,6 +189,14 @@ pub(crate) fn caption() -> (Color32, Color32) {
     }
 }
 
+pub(crate) fn header() -> Color32 {
+    if branded() {
+        colour(palette().workspace().header)
+    } else {
+        bar()
+    }
+}
+
 pub(crate) fn bar() -> Color32 {
     product(base::SURFACE_BAR, canvas())
 }
@@ -195,7 +214,11 @@ pub(crate) fn selected() -> Color32 {
 }
 
 pub(crate) fn hover() -> Color32 {
-    product(base::TABLE_ROW_HOVER, control())
+    if branded() {
+        FRAME.get().hover.unwrap_or_else(control)
+    } else {
+        product(base::TABLE_ROW_HOVER, control())
+    }
 }
 
 pub(crate) fn stripe() -> Color32 {
@@ -224,7 +247,7 @@ fn product(dark: Color32, other: Color32) -> Color32 {
 
 pub(crate) fn row_hover(source: Color32) -> Color32 {
     if branded() || palette().mode.is_contrast() {
-        control()
+        hover()
     } else {
         tint(source, text())
     }

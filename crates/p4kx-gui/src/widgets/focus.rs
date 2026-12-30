@@ -49,9 +49,10 @@ fn ring_radius(radius: u8, offset: f32) -> u8 {
 
 #[cfg(test)]
 mod tests {
-    use egui::{Shape, Vec2};
+    use egui::{CornerRadius, Shape, Vec2};
     use egui_kittest::Harness;
     use egui_kittest::kittest::Queryable;
+    use flieder_egui::design::metrics::CONTROL_RADIUS;
 
     use super::ring_radius;
     use crate::theme::Design;
@@ -183,14 +184,9 @@ mod tests {
             _ => None,
         });
         assert_eq!(
-            corner.map(|corner| (corner.nw, corner.ne, corner.sw, corner.se)),
-            Some((
-                RADIUS_CONTROL_POINTS,
-                RADIUS_CONTROL_POINTS,
-                RADIUS_CONTROL_POINTS,
-                RADIUS_CONTROL_POINTS
-            )),
-            "corner"
+            corner,
+            Some(CornerRadius::same(CONTROL_RADIUS)),
+            "shared link focus"
         );
     }
 }

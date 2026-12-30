@@ -4,6 +4,7 @@
 use egui::{Id, Ui};
 use flieder_egui::responsive::Axis;
 
+use super::details::{self, Pane};
 use super::{panes, preview, record_search, regions, search, table, wrapped_actions};
 use crate::theme::desktop::{
     BUTTON_HEIGHT, PREVIEW_HEIGHT, PREVIEW_MIN_HEIGHT, QUICK_FILTER_HEIGHT, ROW_HEIGHT,
@@ -106,14 +107,31 @@ pub(super) fn minimum_height(ui: &Ui, model: &Model) -> f32 {
     } else {
         minimum
     };
-    list_height(ui)
-        + panes::handle(ui)
-        + room
-        + frames::inset().total_margin().sum().y
-        + frames::panel().total_margin().sum().y
+    let content = if details::narrow(ui) {
+        list_height(ui).max(room) + ink::target(BUTTON_HEIGHT) + ui.spacing().item_spacing.y
+    } else {
+        list_height(ui) + panes::handle(ui) + room
+    };
+    content + frames::inset().total_margin().sum().y + frames::panel().total_margin().sum().y
 }
 
 pub(super) fn show(ui: &mut Ui, model: &mut Model) {
+    if details::narrow(ui) {
+        frames::panel().show(ui, |ui| {
+            details::show(ui, model, "browse", selected, |ui, model, pane| {
+                let area = ui.available_rect_before_wrap();
+                regions::record(ui.ctx(), |regions| match pane {
+                    Pane::List => regions.list = Some(area),
+                    Pane::Inspector => regions.preview = Some(area),
+                });
+                panes::INNER.show(ui, |ui| match pane {
+                    Pane::List => list(ui, model),
+                    Pane::Inspector => preview::show(ui, model),
+                });
+            });
+        });
+        return;
+    }
     let (salt, height, least) = dimensions(ui, model);
     let label = model.texts().get(crate::Text::ArchiveSplit);
     let split = frames::panel()
@@ -128,16 +146,7 @@ pub(super) fn show(ui: &mut Ui, model: &mut Model) {
                 minima,
                 first,
                 |upper, lower| {
-                    panes::INNER.show(upper, |ui| {
-                        if model.browser().is_some_and(crate::Browser::shows_records) {
-                            record_search::show(ui, model);
-                        } else {
-                            let top = ui.cursor().top();
-                            search::show(ui, model);
-                            panes::remember_height(ui, TOOLBAR, top);
-                            table::show(ui, model);
-                        }
-                    });
+                    panes::INNER.show(upper, |ui| list(ui, model));
                     panes::INNER.show(lower, |ui| preview::show(ui, model));
                 },
             )
@@ -147,4 +156,26 @@ pub(super) fn show(ui: &mut Ui, model: &mut Model) {
         regions.preview = Some(split.second);
         regions.list = Some(split.first);
     });
+}
+
+fn selected(model: &Model) -> Option<Id> {
+    let browser = model.browser()?;
+    if browser.shows_records() {
+        browser
+            .selected_record()
+            .map(|record| Id::unique(("record", record)))
+    } else {
+        browser.selected_entry().map(Id::unique)
+    }
+}
+
+fn list(ui: &mut Ui, model: &mut Model) {
+    if model.browser().is_some_and(crate::Browser::shows_records) {
+        record_search::show(ui, model);
+    } else {
+        let top = ui.cursor().top();
+        search::show(ui, model);
+        panes::remember_height(ui, TOOLBAR, top);
+        table::show(ui, model);
+    }
 }

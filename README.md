@@ -1,4 +1,4 @@
-<p align="center">
+<p>
   <img src="docs/design/p4kx-logo.svg" alt="P4KX logo: data brackets around an X" width="128" height="128">
 </p>
 
@@ -8,6 +8,8 @@ P4KX opens, browses, searches, compares and extracts the `Data.p4k` Archives of 
 turns their internal formats into readable or importable data: XML, JSON, PNG, OpenEXR, Ogg, WAV,
 glTF and Blender packages. It includes a desktop application (`p4kx-gui`), a command line (`p4kx`), a
 read-only [MCP server](#mcp-server) (`p4kx-mcp`) and a [Blender add-on](#blender-add-on).
+
+[Kurzanleitung · Quick start](docs/guide/README.md) · [Window help](docs/user-help.md) · [Command reference](docs/commands.md)
 
 Download the **[latest release](https://github.com/p4kx-org/p4kx/releases/latest)**.
 P4KX is written in Rust and licensed under either of the
@@ -87,11 +89,12 @@ Channels and an Export menu. It previews text, hex, textures, models, sounds and
 Queries, exports Records and the P4KX catalog, converts a folder of extracted files, opens a
 `Game2.dcb` on its own, and fits down to a window of 640 by 400 points. On Windows its 3D view
 opens Direct3D 12 first and falls back to the default backends; `WGPU_BACKEND` overrides that.
-The window starts in Flieder Dark and uses Noto Sans in German and British English.
-When the tabs no longer fit, **Workspace** lists them and shows the active tab.
+The window uses Flieder with Noto Sans in German and British English. It follows
+the system and falls back to dark. The workspace bar scrolls to the active tab.
+Very narrow windows offer a **Workspace** menu.
 In **Help → Appearance**, choose Flieder, the dark orange KRT desktop or personal
 colours. Set **Density** to **Compact** for smaller controls on a desktop or
-a touchscreen with a mouse. You can also follow the system, select high contrast
+a touchscreen with a mouse. You can also choose a fixed mode, select high contrast
 or reduce motion. See
 [docs/user-help.md](docs/user-help.md).
 
@@ -259,3 +262,10 @@ The licence texts of the Rust crates P4KX uses are in
 libraries embedded in `p4kx-audio` come from [ww2ogg](https://github.com/hcs64/ww2ogg), and the
 Opus decoder [opus-pure](https://github.com/stephenberry/opus-pure) is a port of libopus; both
 are licensed under the BSD 3-Clause licence.
+
+## Project
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/design/lucwerk-dark.svg">
+  <img src="docs/design/lucwerk-light.svg" alt="LucWerk" width="153">
+</picture>

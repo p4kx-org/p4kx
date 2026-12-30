@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use egui::{Context, FontFamily, TextStyle, Theme};
+use egui::{Context, CornerRadius, FontFamily, TextStyle, Theme};
 
 use super::tokens::{CORNER_BOX, CORNER_TILE, RADIUS_SM, RADIUS_SM_POINTS};
 use super::{Design, apply, fonts, palette, style};
 use flieder_egui::appearance::colour;
+use flieder_egui::design::metrics::CONTROL_RADIUS;
 use flieder_egui::design::{Density, Mode, Palette};
 use flieder_egui::typography;
 
@@ -78,7 +79,7 @@ fn windows_menus_and_controls_take_their_role_radius() {
         ("active", widgets.active.corner_radius),
         ("open", widgets.open.corner_radius),
     ] {
-        assert_eq!(corner, super::tokens::CORNER_CONTROL, "{name} corners");
+        assert_eq!(corner, CornerRadius::same(CONTROL_RADIUS), "{name} corners");
     }
 }
 
@@ -196,7 +197,7 @@ fn headings_are_set_in_noto_sans_semibold() {
 }
 
 #[test]
-fn applying_the_theme_keeps_the_window_dark_on_a_light_system() {
+fn startup_uses_dark_when_no_system_theme_is_reported() {
     let ctx = Context::default();
     ctx.options_mut(|options| options.fallback_theme = Theme::Light);
 
@@ -208,4 +209,31 @@ fn applying_the_theme_keeps_the_window_dark_on_a_light_system() {
         colour(Palette::brand(Mode::Dark).canvas),
         "Flieder Dark"
     );
+}
+
+#[test]
+fn brand_rows_and_header_use_the_active_workspace_roles() {
+    for mode in [
+        Mode::Dark,
+        Mode::Light,
+        Mode::DarkContrast,
+        Mode::LightContrast,
+    ] {
+        let (style, view) = super::styled(
+            Design::Flieder,
+            mode,
+            Density::Comfortable,
+            false,
+            flieder_egui::system::Settings::default(),
+        );
+        let hover = style.visuals.table.hovered_row_fill;
+        super::ink::scoped(view, true, hover, || {
+            assert_eq!(
+                super::ink::header(),
+                colour(view.palette.workspace().header)
+            );
+            assert_eq!(Some(super::ink::hover()), hover);
+            assert_ne!(super::ink::hover(), super::ink::panel());
+        });
+    }
 }

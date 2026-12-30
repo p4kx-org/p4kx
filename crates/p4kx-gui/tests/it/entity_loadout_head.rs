@@ -13,8 +13,6 @@ use p4kx_gui::theme::window_metrics::SIDEBAR_RAIL_WIDTH;
 use p4kx_gui::{Language, Model};
 
 const WIDE: f32 = 1600.0;
-/// A work surface width at which the English head fits one line and the German one does not; the
-/// English head does not fit the smallest work surface.
 const NARROW_WORK_WIDTH: f32 = 720.0;
 const NARROW: f32 = NARROW_WORK_WIDTH + SIDEBAR_RAIL_WIDTH;
 const ENTITY: &str = "TEST_Ship";
@@ -104,7 +102,10 @@ fn the_entity_list_preview_and_loadout_share_one_outline() -> TestResult {
     use p4kx_settings::{Accent, Appearance, DisplayMode};
 
     let (_dir, mut harness) = loaded(Language::German, WIDE)?;
-    harness.set_pixels_per_point(1.5);
+    let scale = 1.5;
+    harness.set_pixels_per_point(scale);
+    harness.run_steps(2);
+    harness.set_size(vec2(WIDE, 900.0));
     harness.event(egui::Event::Touch {
         device_id: egui::TouchDeviceId(1),
         id: egui::TouchId(1),
@@ -125,7 +126,7 @@ fn the_entity_list_preview_and_loadout_share_one_outline() -> TestResult {
             ..Default::default()
         });
         harness.run_steps(3);
-        junction(&harness)?;
+        junction(&harness, accent)?;
     }
     Ok(())
 }
@@ -138,7 +139,7 @@ fn the_list_and_preview_resize_independently() -> TestResult {
         (vec2(0.0, -distance), vec2(distance, 0.0)),
         (vec2(distance, 0.0), vec2(0.0, -distance)),
     ] {
-        let start = junction(&harness)?;
+        let start = junction(&harness, p4kx_settings::Accent::Flieder)?;
         let handle = start + offset;
         harness.hover_at(handle);
         harness.step();
@@ -148,7 +149,7 @@ fn the_list_and_preview_resize_independently() -> TestResult {
         harness.run_steps(2);
         harness.drop_at(handle + shift);
         harness.run_steps(3);
-        let moved = junction(&harness)?;
+        let moved = junction(&harness, p4kx_settings::Accent::Flieder)?;
         assert!(
             moved.distance(start + shift) <= 2.0,
             "{start:?} + {shift:?} -> {moved:?}"
@@ -157,8 +158,15 @@ fn the_list_and_preview_resize_independently() -> TestResult {
     Ok(())
 }
 
-fn junction(harness: &Harness<'_, Model>) -> Result<Pos2, Box<dyn std::error::Error>> {
-    use p4kx_gui::theme::tokens::CORNER_BOX;
+fn junction(
+    harness: &Harness<'_, Model>,
+    accent: p4kx_settings::Accent,
+) -> Result<Pos2, Box<dyn std::error::Error>> {
+    let radius = if accent == p4kx_settings::Accent::Flieder {
+        egui::CornerRadius::same(flieder_egui::design::metrics::CONTROL_RADIUS)
+    } else {
+        p4kx_gui::theme::tokens::CORNER_BOX
+    };
 
     let name = harness
         .get_by_role_and_label(Role::Label, ENTITY)
@@ -167,7 +175,7 @@ fn junction(harness: &Harness<'_, Model>) -> Result<Pos2, Box<dyn std::error::Er
     let shapes = &harness.output().shapes;
     let mut outlines = shapes.iter().filter_map(|clipped| match &clipped.shape {
         Shape::Rect(frame)
-            if frame.corner_radius == CORNER_BOX
+            if frame.corner_radius == radius
                 && frame.stroke.width > 0.0
                 && frame.rect.contains(name) =>
         {
@@ -222,8 +230,18 @@ fn the_changes_sit_beside_the_name_in_a_wide_window() -> TestResult {
 }
 
 #[test]
-fn the_changes_move_to_a_second_line_when_they_do_not_fit_beside_the_name() -> TestResult {
-    assert!(!head_on_one_line(Language::German, NARROW)?);
+fn the_dedicated_inspector_has_room_for_the_german_actions() -> TestResult {
+    let (_dir, harness) = loaded(Language::German, NARROW)?;
+    assert!(
+        on_one_line(&harness, Language::German),
+        "single-pane German header"
+    );
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Button, "Zurück zur Liste")
+            .is_some(),
+        "return action"
+    );
     Ok(())
 }
 

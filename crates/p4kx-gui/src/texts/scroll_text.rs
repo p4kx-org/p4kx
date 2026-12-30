@@ -5,6 +5,8 @@
 /// language.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ScrollText {
+    /// Horizontal navigation within a preview line.
+    Column,
     /// The lines of the Text preview.
     Text,
     /// The rows of the Hex preview.
@@ -35,7 +37,8 @@ pub enum ScrollText {
 
 impl ScrollText {
     /// Every accessible name of a scrollable view.
-    pub(crate) const ALL: [Self; 13] = [
+    pub(crate) const ALL: [Self; 14] = [
+        Self::Column,
         Self::Text,
         Self::Hex,
         Self::Image,
@@ -55,6 +58,7 @@ impl ScrollText {
     #[must_use]
     pub const fn id(self) -> &'static str {
         match self {
+            Self::Column => "scroll-column",
             Self::Text => "scroll-text",
             Self::Hex => "scroll-hex",
             Self::Image => "scroll-image",

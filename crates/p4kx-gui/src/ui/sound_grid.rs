@@ -88,7 +88,27 @@ fn colour(tint: Tint, normal: Color32) -> Color32 {
 /// clicked. The table has a scope of its own, so that its column dividers end with its rows and
 /// do not run on through the footer of the list above it.
 pub(super) fn show(ui: &mut Ui, grid: &Grid<'_>) -> Option<usize> {
-    ui.scope(|ui| show_table(ui, grid)).inner
+    let width: f32 = grid
+        .widths
+        .iter()
+        .zip(&grid.laid.heads)
+        .map(|(column, label)| match column {
+            Width::Initial(width) => *width,
+            Width::Rest => {
+                let title = caps(label, TABLE_HEAD_SIZE, Weight::Bold, TABLE_HEAD_TRACKING);
+                let text = line(ui, title, f32::INFINITY).size().x.ceil();
+                (text + 2.0 * CELL_PADDING_X).max(SOUND_COLUMN_MIN)
+            }
+        })
+        .sum();
+    egui::ScrollArea::horizontal()
+        .id_salt((grid.salt, "columns"))
+        .auto_shrink([false, true])
+        .show(ui, |ui| {
+            ui.set_min_width(width + ui.spacing().scroll.allocated_width());
+            show_table(ui, grid)
+        })
+        .inner
 }
 
 fn show_table(ui: &mut Ui, grid: &Grid<'_>) -> Option<usize> {

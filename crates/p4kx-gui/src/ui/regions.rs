@@ -11,6 +11,8 @@ pub struct Regions {
     /// The header with the menu. Dialogs shown after the panels of a frame also read it to stay
     /// below the header, so it is recorded before they are drawn.
     pub header: Option<Rect>,
+    /// Whether the open Build fits beside the application commands.
+    pub header_build: bool,
     /// The status bar, read by dialogs like the header.
     pub status: Option<Rect>,
     /// The tab bar of the work surface.

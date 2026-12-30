@@ -88,8 +88,13 @@ pub(crate) fn wait_polling_described<T>(
 }
 
 pub(crate) fn click_entry(harness: &mut Harness<'_, Model>, name: &str) {
-    harness.get_by_label(name).scroll_to_me();
-    harness.run_steps(4);
+    // Reveal the outer workspace before targeting a virtualised Archive row.
+    if harness.query_by_label(name).is_none() {
+        harness
+            .get_by_role_and_label(Role::Button, "Name")
+            .scroll_to_me();
+        harness.run_quiet();
+    }
     reveal(harness, name);
     harness.get_by_label(name).click();
 }

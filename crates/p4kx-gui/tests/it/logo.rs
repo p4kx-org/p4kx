@@ -7,6 +7,8 @@
 //! `docs/design/p4kx-logo.png` and, with a graphics adapter, `docs/design/p4kx-social-preview.png`
 //! before they are checked. `P4KX_RENDER_DIR` names a folder the rendered header is written to.
 
+mod social;
+
 use crate::cataloging;
 
 use std::collections::BTreeSet;
@@ -19,22 +21,16 @@ use std::path::{Path, PathBuf};
 use crate::software_wgpu::software_wgpu_setup;
 use cataloging::{TestResult, makers, opened};
 use eframe::egui_wgpu::RendererOptions;
-use egui::{Color32, CornerRadius, Rect, TextureHandle, TextureOptions, Ui, pos2, vec2};
+use egui::Color32;
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 use egui_kittest::wgpu::{WgpuTestRenderer, create_render_state};
 use p4kx_gui::theme::desktop::HEADER_HEIGHT;
 use p4kx_gui::theme::logo::{self, ICO_SIZES, Variant};
-use p4kx_gui::theme::tokens::{Weight, font};
 use p4kx_gui::theme::{self, palette};
 use p4kx_gui::{Model, ui};
 
 const LOGO_PNG_SIZE: u32 = 512;
-const SOCIAL_WIDTH: u16 = 1280;
-const SOCIAL_HEIGHT: u16 = 640;
-const SOCIAL_MARK: u16 = 300;
-const SOCIAL_WORDMARK: f32 = 190.0;
-const SOCIAL_GAP: f32 = 40.0;
 
 fn repository() -> PathBuf {
     p4kx_testkit::cargo_manifest_dir(env!("CARGO_MANIFEST_DIR")).join("../..")
@@ -291,88 +287,6 @@ fn the_header_shows_the_mark_before_the_wordmark() -> TestResult {
     if let Some(folder) = std::env::var_os("P4KX_RENDER_DIR").map(PathBuf::from) {
         save(
             &folder.join("header-logo.png"),
-            image.width(),
-            image.height(),
-            image.as_raw(),
-        )?;
-    }
-    Ok(())
-}
-
-fn draw_social_preview(ui: &Ui, texture: &TextureHandle) {
-    let area = ui.ctx().content_rect();
-    let painter = ui.painter();
-    painter.rect_filled(area, CornerRadius::ZERO, palette::BRAND_TILE);
-    let side = f32::from(SOCIAL_MARK);
-    let galley = painter.layout_no_wrap(
-        "P4KX".to_owned(),
-        font(SOCIAL_WORDMARK, Weight::Bold),
-        palette::PRIMARY,
-    );
-    let left = area.center().x - (side + SOCIAL_GAP + galley.size().x) / 2.0;
-    let mark_rect = Rect::from_min_size(pos2(left, area.center().y - side / 2.0), vec2(side, side));
-    painter.image(
-        texture.id(),
-        mark_rect,
-        Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
-        Color32::WHITE,
-    );
-    let text_at = pos2(
-        mark_rect.right() + SOCIAL_GAP,
-        area.center().y - galley.size().y / 2.0,
-    );
-    painter.galley(text_at, galley, palette::PRIMARY);
-}
-
-#[test]
-fn the_social_preview_is_the_mark_and_the_wordmark_on_canvas() -> TestResult {
-    let Some(renderer) = renderer() else {
-        return Ok(());
-    };
-    let mut mark: Option<TextureHandle> = None;
-    let mut harness = Harness::builder()
-        .with_context_setup(theme::apply)
-        .with_size([f32::from(SOCIAL_WIDTH), f32::from(SOCIAL_HEIGHT)])
-        .with_pixels_per_point(1.0)
-        .renderer(renderer)
-        .build_ui(move |ui| {
-            let texture = mark.get_or_insert_with(|| {
-                ui.ctx().load_texture(
-                    "social-mark",
-                    logo::image(Variant::Mark, u32::from(SOCIAL_MARK)),
-                    TextureOptions::LINEAR,
-                )
-            });
-            draw_social_preview(ui, texture);
-        });
-    harness.run_steps(3);
-    let image = harness.render()?;
-    assert_eq!(
-        (image.width(), image.height()),
-        (u32::from(SOCIAL_WIDTH), u32::from(SOCIAL_HEIGHT)),
-        "size"
-    );
-    assert_eq!(
-        image.get_pixel(2, 2).0,
-        [
-            palette::BRAND_TILE.r(),
-            palette::BRAND_TILE.g(),
-            palette::BRAND_TILE.b(),
-            255
-        ],
-        "canvas ground"
-    );
-    if let Some(folder) = std::env::var_os("P4KX_RENDER_DIR").map(PathBuf::from) {
-        save(
-            &folder.join("social-preview.png"),
-            image.width(),
-            image.height(),
-            image.as_raw(),
-        )?;
-    }
-    if std::env::var_os("P4KX_WRITE_LOGO_ASSETS").is_some() {
-        save(
-            &design("p4kx-social-preview.png"),
             image.width(),
             image.height(),
             image.as_raw(),

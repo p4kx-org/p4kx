@@ -39,6 +39,22 @@ The mark is the same drawing without the tile, on a transparent ground. The tile
 - Swap the two strokes of the X: the orange one is in front.
 - Draw the tile without its rounded corners.
 
+## Project page and guides
+
+P4KX is the product. LucWerk is the approved secondary sender on the
+project page and in the [quick guide](../guide/README.md). Use the full
+[dark-surface](lucwerk-dark.svg) or [light-surface](lucwerk-light.svg)
+artwork with alternative text “LucWerk”. Keep the supplied Archivo outlines
+and spacing intact. These identities remain with their owner. The permission
+for P4KX does not grant endorsement of other products.
+
+The social compositions use Noto Sans SemiBold and the dark Flieder workspace
+palette. Keep one tenth of the shorter dimension clear. Use the
+[wide preview](p4kx-social-preview.png), [square](p4kx-social-square.png)
+or [portrait](p4kx-social-portrait.png) without cropping. The image alternative
+is “P4KX”. Supply the purpose, date, action and destination in the post text.
+Check the platform preview before sharing.
+
 ## Regenerating
 
 The `.ico` and the PNG files are generated from the geometry and committed:
@@ -49,7 +65,6 @@ cargo test -p p4kx-gui --test it logo::
 ```
 
 The test writes the files and then checks the `.ico` and the 512 px PNG against the geometry. The
-social preview needs a graphics adapter (a software one is enough) and is only checked for its
-size and ground, not pixel for pixel. The SVG files are edited by hand; a test builds the expected
+social images need a graphics adapter. Their tests verify dimensions, clear space and ground. The SVG files are edited by hand; a test builds the expected
 paths and strokes from the constants of `p4kx_gui::theme::logo` and compares them, and the colours,
 with the files.

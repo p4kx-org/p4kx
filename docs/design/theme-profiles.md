@@ -1,13 +1,14 @@
 # Darstellungsprofile für P4KX
 
-P4KX startet mit **Flieder Dunkel**. [ADR-0422](../adr/0422-flieder-dark-and-krt.md)
+P4KX startet mit **Flieder** und folgt der **Systemvorgabe**. Ohne Signal gilt Dunkel.
+[ADR-0424](../adr/0424-flieder-workspaces.md)
 legt die Profile und den Vorrang der Systemeinstellungen fest. Für die gemeinsame
 Umsetzung gilt [ADR-0421](../adr/0421-desktop-profiles-and-shared-components.md).
 
 ## Auswahl
 
 Unter **Hilfe → Darstellung** wechselt das laufende Fenster das Design. Beim Schließen
-speichert P4KX die Auswahl. **Zurücksetzen** stellt Flieder Dunkel wieder her und löscht
+speichert P4KX die Auswahl. **Zurücksetzen** aktiviert Flieder mit Systemvorgabe und löscht
 die eigene Farbe. Fehlt der Abschnitt zur Darstellung, gilt die neue Vorgabe.
 
 - **Flieder** verwendet die vier Markenpaletten aus `Palette::brand`. Die Grundflächen
@@ -73,8 +74,10 @@ bisherigen Freigaben, Sicherheitsvorgaben und Release-Regeln unberührt.
   Unter **Hilfe → Schriftlizenz** steht die Lizenz der eingebetteten Schrift.
 - **Anzeigedichte.** Unter **Hilfe → Darstellung** gilt zunächst **Automatisch**.
   Die Einstellung bleibt bei einem Farbwechsel erhalten. Windows meldet Maus und
-  Touchscreen getrennt. Bei präziser Eingabe gilt automatisch **Komfortabel**,
-  bei Touch, Hybridbetrieb und unbekannten Fähigkeiten **Touchbedienung**.
+  Touchscreen getrennt. Bei präziser oder unbekannter Eingabe gilt automatisch
+  **Komfortabel**. Erst bei bestätigtem Touch oder Hybridbetrieb gilt automatisch
+  **Touchbedienung**. Ohne Touch-Nachweis bleibt die Option deaktiviert. Eine
+  gespeicherte Touch-Wahl wird bei erneuter Verfügbarkeit wieder wirksam.
   Bei einer Maus am Touchscreen sind auch **Kompakt** und **Komfortabel** möglich.
   Windows prüft dazu beim Zeichnen höchstens einmal pro Sekunde, ob ein
   Mausgerät mit gültigem Handle in der Raw-Input-Liste steht. Fehlt es oder
@@ -116,7 +119,7 @@ bisherigen Freigaben, Sicherheitsvorgaben und Release-Regeln unberührt.
 
 ## Abgleich mit der Gestaltung
 
-Flieder UI 0.7.0 liefert über `Palette::brand` die Grundgestaltung.
+Flieder UI 0.9.0 liefert über `Palette::brand` die Grundgestaltung.
 `system::Settings` und `ViewTheme::apply` bestimmen den wirksamen Fensterstil.
 Die [Übersicht der 52 Integrationspunkte](flieder-integration.md) ordnet
 Bedienelemente, Produktzustand und Prüfungen einander zu.
@@ -125,20 +128,46 @@ Die Auswahl der Anzeigedichte nutzt `density_picker`, die Auflösung
 Materialien und Filter mit Zählern. Die Schnellfilter lassen sich mit
 `Action::toggle` wieder abwählen. Suchfelder nutzen `ControlLayout` mit der
 Rolle `Search` für die Schrift und die Höhe des Editors mit Platzhaltertext.
-Das Fenster verwendet `Action` für Befehle und die Profilwahl, `Edit::masked` für den
+Das Fenster verwendet `Action` für Befehle und die Profilwahl, `Edit::masked_editor` für den
 Archivschlüssel, `Edit` für die Ausgabeauswahl, `Notice` für Hinweise und `progress`
 und `status` für den Arbeitsstand. `dialog::preview` zeigt die Schriftlizenz.
 Spielinhalte, der Bildhintergrund einer Vorschau und das P4KX-Zeichen behalten ihre
 eigenen Farben. Ein Wechsel des Profils erneuert die betroffenen Textlayouts.
 
-Die Flieder-Grundfläche ist dunkel `#16181C` oder hell `#F1F2F4`. Das Panel trägt
-`#22252A` oder Weiß. Die primäre Aktion zeigt Aubergine auf Limette.
+Die Flieder-Grundfläche ist dunkel `#10181E` oder hell `#F4F6F7`. Das Panel trägt
+`#202E39` oder Weiß. Im dunklen Modus trägt die primäre Aktion dunkle Schrift
+auf Limette, im hellen weiße Schrift auf Violett. Der Kopf verwendet die
+Kopfrolle der Arbeitsfläche. Beim Überfahren einer Zeile gilt die gemeinsame
+Tabellenfarbe. Die aktive Zeile trägt eine vier Punkte breite Seitenmarkierung.
 Die beiden Kontrastmodi verwenden Schwarz oder Weiß als Grundfläche.
 Die Oberfläche nutzt Satzschreibung, durchgehende Fokusmarkierungen und
 erkennbare Auswahlzustände. Schatten und Eckklammern gehören zum KRT-Stil.
 Gemeinsame Schriftrollen sind 12 Punkte für kleine Beschriftungen, 14 für Text
 und 20 für Überschriften. Das Fenster nutzt die für P4KX festgelegten deutschen
 und britisch-englischen Beschriftungen.
+
+## Arbeitsbereiche
+
+Im Flieder-Profil stehen die Produktmarke und das Menü auf der Kopffläche.
+Die Build-Angabe wechselt bei Platzmangel in die Statusleiste. Die Reiter stehen
+im Kopf, wenn ihre gemessene Breite hineinpasst. In der eigenen Zeile bleibt
+der aktive Reiter beim Wechsel sichtbar. Die gemeinsame Reiterleiste in 0.9.0
+zeigt ein generisches Symbol. Die vollständige fachliche Zuordnung setzt die
+Freigabe der fehlenden Rollen im gemeinsamen Paket voraus.
+
+Bei ausreichend Platz zentriert Flieder die Arbeitsfläche bis 1.800 Punkte
+und setzt die aktuelle Aufgabe unter die Kontextzeile. Die Überschrift weicht
+zuerst, wenn die Bedienelemente ihre Mindesthöhe brauchen. Die lokale Vorschau
+und der Vergleich verwenden die lokale Reiterrolle. Der Sound-Inspektor hat
+20 Punkte Abstand zur Liste, 24 Punkte Innenabstand und eine drei Punkte
+starke Oberkante. Breite Vorschauen für Modelle und Dateien behalten ihre
+verstellbare Trennung.
+
+Bei wenig Platz wechselt die Auswahl in Durchsuchen, Vergleich, Entities,
+Sounds und UI zur Detailansicht. **Zurück zur Liste** und **Details anzeigen**
+wechseln nur die Ansicht. Suchtext, Auswahl und offene Eingaben bleiben im
+Produktmodell. Unter 840 verfügbaren Punkten verwendet Flieder einen Bereich.
+Die Mindestgröße des Fensters bleibt 640 × 400.
 
 ## Lokale Prüfung
 
@@ -148,7 +177,7 @@ mit den [lokalen Prüfeinstellungen](../development.md#local-checks) ausführen.
 ```powershell
 cargo test --locked -p p4kx-gui --lib -- theme:: ui::appearance::
 cargo test --locked -p p4kx-gui --lib the_window_restores_the_original_accent
-cargo test --locked -p p4kx-gui --test it theme_render::
+cargo test --locked -p p4kx-gui --test it -- theme_render:: min_window::
 ```
 
 [Die Profiltests](../../crates/p4kx-gui/src/theme/profile_tests.rs) prüfen 32 Kombinationen

@@ -4,10 +4,17 @@
 use egui::{AsIdSalt, Id, Ui};
 use flieder_egui::navigation::{Bar, Event, Item};
 
+#[derive(Clone, Copy)]
+pub(crate) enum Placement {
+    Workspace,
+    Panel,
+}
+
 /// Preserves the product key independently of label translations and visible order.
 pub(crate) fn tabs<K: Copy + Eq + AsIdSalt>(
     ui: &mut Ui,
     id: Id,
+    placement: Placement,
     name: &str,
     current: K,
     labels: &[(K, String)],
@@ -16,7 +23,12 @@ pub(crate) fn tabs<K: Copy + Eq + AsIdSalt>(
         .iter()
         .map(|(key, label)| Item::tab(*key, label))
         .collect();
-    match Bar::new(id, name, &tabs).tabs(ui, current) {
+    let bar = Bar::new(id, name, &tabs);
+    let event = match placement {
+        Placement::Workspace => bar.tabs(ui, current),
+        Placement::Panel => bar.panel_tabs(ui, current),
+    };
+    match event {
         Some(Event::Select(key)) => Some(key),
         _ => None,
     }
@@ -49,6 +61,7 @@ mod tests {
                         super::tabs(
                             ui,
                             ui.make_persistent_id("areas"),
+                            super::Placement::Workspace,
                             "Bereiche",
                             labels.len() - 1,
                             &labels,
@@ -59,12 +72,27 @@ mod tests {
             );
         for design in [Design::Flieder, Design::Krt, Design::Flieder] {
             *harness.state_mut() = design;
+            harness.set_size(egui::vec2(220.0, 100.0));
+            harness.run_steps(3);
+            let tab = harness.get_by_role_and_label(Role::Tab, "UI");
+            assert_eq!(tab.accesskit_node().is_selected(), Some(true), "{design:?}");
+            let rect = tab.rect();
+            assert!(
+                rect.width() >= 36.0 && rect.left() >= 0.0 && rect.right() <= 220.0,
+                "{design:?}: {rect:?}"
+            );
+
+            harness.set_size(egui::vec2(96.0, 100.0));
             harness.run_steps(3);
             let button = harness.get_by_role_and_label(Role::Button, "Bereiche");
-            assert_eq!(button.accesskit_node().data().value(), Some("UI"));
+            assert_eq!(
+                button.accesskit_node().data().value(),
+                Some("UI"),
+                "{design:?}"
+            );
             let rect = button.rect();
             assert!(
-                rect.width() >= 36.0 && rect.right() <= 220.0,
+                rect.width() >= 36.0 && rect.left() >= 0.0 && rect.right() <= 96.0,
                 "{design:?}: {rect:?}"
             );
         }

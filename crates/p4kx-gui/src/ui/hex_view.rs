@@ -3,12 +3,19 @@
 
 use egui::Ui;
 
-use super::reading::{Page, Row};
+use super::reading::{Columns, Page, Row};
 use crate::{PreviewContents, ScrollText, Texts};
 
 pub(super) fn hex_rows(ui: &mut Ui, texts: &Texts, contents: &PreviewContents) {
     let id = ui.make_persistent_id("preview-hex");
-    Page::new(ui, id, contents.hex_row_count(), "00000000").show(
+    Page::new(
+        ui,
+        id,
+        contents.hex_row_count(),
+        "00000000",
+        Columns::One(texts.get(ScrollText::Column)),
+    )
+    .show(
         ui,
         &texts.get(ScrollText::Hex),
         None,

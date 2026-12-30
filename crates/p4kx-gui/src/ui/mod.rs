@@ -52,6 +52,7 @@ mod content_search;
 mod content_search_notes;
 mod content_search_rows;
 mod dataforge_summary;
+mod details;
 mod dialog;
 mod diff_rows;
 mod empty;
@@ -161,7 +162,7 @@ mod xml_view;
 
 use std::path::PathBuf;
 
-use egui::{CentralPanel, Panel, Rect, Ui, pos2};
+use egui::{CentralPanel, Panel, Ui};
 
 use crate::theme::desktop::STATUS_HEIGHT;
 use crate::widgets::frames;
@@ -309,14 +310,8 @@ fn poll_background(ui: &Ui, model: &mut Model) {
 }
 
 fn work_surface(ui: &mut Ui, model: &mut Model, requests: &mut Requests) {
-    let before = ui.available_rect_before_wrap();
     let workspace = model.texts().get(Text::Workspace);
     work_tabs::show(ui, model, &workspace);
-    let tabs = Rect::from_min_max(
-        before.min,
-        pos2(before.max.x, ui.available_rect_before_wrap().min.y),
-    );
-    regions::record(ui.ctx(), |regions| regions.tabs = Some(tabs));
     let minimum = if model.work_tab() == WorkTab::Archive && model.browser().is_some() {
         browse_panels::minimum_height(ui, model)
     } else {
@@ -324,8 +319,10 @@ fn work_surface(ui: &mut Ui, model: &mut Model, requests: &mut Requests) {
     };
     let panel = ui.make_persistent_id(("work-panel", model.work_tab()));
     flieder_egui::navigation::tab_panel(ui, panel, &workspace, |ui| {
-        work_scroll::show(ui, minimum, |ui| {
-            frames::inset().show(ui, |ui| work_panels(ui, model, requests));
+        work_scroll::show(ui, model.work_tab(), minimum, |ui| {
+            work_tabs::content(ui, model, minimum, |ui, model| {
+                work_panels(ui, model, requests);
+            });
         });
     });
 }

@@ -112,7 +112,14 @@ fn ready(
 fn text_rows(ui: &mut Ui, texts: &Texts, contents: &PreviewContents, jump: Option<Jump<'_>>) {
     let id = ui.make_persistent_id("preview-text");
     let count = contents.line_count();
-    reading::Page::numbered(ui, id, count, count).show(
+    reading::Page::numbered(
+        ui,
+        id,
+        count,
+        count,
+        reading::Columns::One(texts.get(ScrollText::Column)),
+    )
+    .show(
         ui,
         &texts.get(ScrollText::Text),
         Jump::target(jump),

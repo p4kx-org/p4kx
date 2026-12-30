@@ -146,13 +146,15 @@ pub(super) fn canvas(
             UiBuilder::new()
                 .max_rect(bounds)
                 .layout(Layout::top_down(Align::Min)),
-            |ui| Viewport::new(id, &name).show(ui, &texts.get(ModelText::Reset), |_| {}),
+            |ui| {
+                Viewport::new(id, &name)
+                    .canvas()
+                    .show(ui, &texts.get(ModelText::Reset), |_| {})
+            },
         )
         .inner;
     let response = view.response;
     let rect = response.rect;
-    ui.ctx()
-        .accesskit_node_builder(id, |node| node.set_role(Role::Canvas));
     let aspect = rect.width() / rect.height().max(1.0);
     let mut framed = camera.clone();
     if !framed.is_fitted() {

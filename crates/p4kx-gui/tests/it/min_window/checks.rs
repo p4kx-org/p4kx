@@ -39,6 +39,7 @@ fn widgets(harness: &Harness<'_, Model>) -> Vec<Found> {
     let named = |id: Id| format!("{:?})", id.accesskit_id());
     let work = regions.work_ui.map(named);
     let work_shown = regions.work;
+    let navigation = regions.tabs;
     let scrolls = work_scrolls(work_shown);
     let clips: Vec<(String, Rect)> = regions
         .clips
@@ -68,6 +69,12 @@ fn widgets(harness: &Harness<'_, Model>) -> Vec<Found> {
                 }
                 if let (true, Some(shown)) = (in_work && scrolls, work_shown) {
                     seen = seen.intersect(shown);
+                }
+                if !in_work
+                    && *role == Role::Tab
+                    && let Some(bounds) = navigation
+                {
+                    seen = seen.intersect(bounds);
                 }
                 Found {
                     role: *role,

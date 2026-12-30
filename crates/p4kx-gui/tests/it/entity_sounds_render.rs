@@ -68,7 +68,7 @@ fn the_sounds_tab_is_drawn_with_triggers_variants_and_player() -> TestResult {
         let data = image.into_raw();
         save(name, width, height, &data)?;
 
-        let orange = count_colour(
+        let accent = count_colour(
             &data,
             harness
                 .ctx
@@ -76,7 +76,10 @@ fn the_sounds_tab_is_drawn_with_triggers_variants_and_player() -> TestResult {
                 .visuals
                 .hyperlink_color,
         );
-        assert!(orange > 500, "the active row bars are orange: {orange}");
+        assert!(
+            accent > 500,
+            "the selection uses the active accent: {accent}"
+        );
     }
     Ok(())
 }
@@ -147,13 +150,23 @@ fn a_small_window_keeps_the_toolbar_apart_and_the_whole_tab_reachable() -> TestR
             field.right() <= SIDEBAR_RAIL_WIDTH + WORK_MIN_WIDTH,
             "the Entity field {field:?} ends inside the scrolling work surface"
         );
-        let head = harness
-            .get_by_role_and_label(Role::ColumnHeader, "Trigger")
+        let back = harness
+            .get_by_role_and_label(
+                Role::Button,
+                if language == Language::German {
+                    "Zurück zur Liste"
+                } else {
+                    "Back to list"
+                },
+            )
             .rect();
         let detail = harness.get_by_label_contains("Play_Multi: 3").rect();
+        assert!(back.bottom() <= detail.top(), "return before the inspector");
         assert!(
-            !head.intersects(detail) && head.bottom() <= detail.top(),
-            "the trigger table {head:?} lies above the detail panel {detail:?}"
+            harness
+                .query_by_role_and_label(Role::ColumnHeader, "Trigger")
+                .is_none(),
+            "separate details"
         );
         let button = harness.get_by_role_and_label(Role::Button, show).rect();
         assert!(

@@ -9,11 +9,6 @@ use super::text::plain;
 use crate::theme::ink;
 use crate::theme::tokens::{FS_XS, REM, Weight};
 
-/// Identifies the inner text input for host focus and selection.
-pub(crate) fn editor_id(field: Id) -> Id {
-    field.with("editor")
-}
-
 /// Keeps the initial value for Escape while the host validates live input.
 pub(crate) fn draft(
     ui: &mut Ui,
@@ -29,12 +24,8 @@ pub(crate) fn draft(
         .map(|(_, text)| text);
     let initial = saved.as_deref().unwrap_or(current);
     let mut text = current.to_owned();
+    let editor = limit.map_or(editor, |limit| editor.char_limit(limit));
     let event = editor.show(ui, &mut text, initial);
-    if limit.is_some_and(|max| exceeds_limit(&text, max)) {
-        text.clear();
-        text.push_str(current);
-        ui.ctx().request_repaint();
-    }
     let changed = text != initial;
     if changed && event.is_none() {
         let saved = saved.unwrap_or_else(|| current.to_owned());
@@ -44,10 +35,6 @@ pub(crate) fn draft(
         (text != current).then_some(text),
         changed && event == Some(EditEvent::Commit),
     )
-}
-
-pub(crate) fn exceeds_limit(text: &str, max: usize) -> bool {
-    text.len() > max && text.chars().nth(max).is_some()
 }
 
 /// The `margin-top` of `.field-error`.

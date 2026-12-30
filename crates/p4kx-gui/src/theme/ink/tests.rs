@@ -36,6 +36,7 @@ fn brand_contrast_survives_custom_surfaces() {
         scoped(
             ViewTheme::new(Palette::brand(mode), Density::Comfortable, Motion::Standard),
             true,
+            None,
             || {
                 check_status(mode);
                 assert_readable(strong(), control(), mode);
@@ -75,6 +76,7 @@ fn custom_paint_preserves_contrast_and_restores_the_parent_palette() {
             scoped(
                 ViewTheme::new(resolved, Density::Comfortable, Motion::Standard),
                 false,
+                None,
                 || {
                     check_status(mode);
                     assert_readable(strong(), control(), mode);
@@ -102,6 +104,7 @@ fn custom_paint_preserves_contrast_and_restores_the_parent_palette() {
                     scoped(
                         ViewTheme::new(parent, Density::Comfortable, Motion::Standard),
                         true,
+                        None,
                         || {
                             assert_eq!(palette(), parent, "nested window");
                         },

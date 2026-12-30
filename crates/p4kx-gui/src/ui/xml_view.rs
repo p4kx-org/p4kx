@@ -9,7 +9,7 @@ use egui::Ui;
 use super::reading;
 use crate::shown_line::display;
 use crate::widgets::scroll_region::Jump;
-use crate::{RecordXmlFieldProvenance, Texts, XmlDocument, XmlText};
+use crate::{RecordXmlFieldProvenance, ScrollText, Texts, XmlDocument, XmlText};
 
 pub(super) fn show(ui: &mut Ui, texts: &Texts, document: &XmlDocument, jump: Option<Jump<'_>>) {
     show_lines(
@@ -43,7 +43,14 @@ fn show_lines(
 ) {
     let id = ui.make_persistent_id(("xml-view", document.serial()));
     let count = document.line_count();
-    reading::Page::numbered(ui, id, count, count).show(
+    reading::Page::numbered(
+        ui,
+        id,
+        count,
+        count,
+        reading::Columns::One(texts.get(ScrollText::Column)),
+    )
+    .show(
         ui,
         &texts.get(XmlText::View),
         Jump::target(jump),

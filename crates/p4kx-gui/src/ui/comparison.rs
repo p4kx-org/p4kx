@@ -6,6 +6,7 @@ use egui::{Align, Layout, Margin, Panel, Ui, UiBuilder, vec2};
 use flieder_egui::progress::Task;
 
 use super::archive_picker::{self, Picked};
+use super::details::{self, Pane};
 use super::search::eyebrow;
 use super::{
     Dialog, Requests, comparison_diff, comparison_lists, comparison_schema, comparison_summary,
@@ -44,36 +45,50 @@ pub(super) fn show(ui: &mut Ui, model: &mut Model, requests: &mut Requests) {
             return;
         }
         let records = comparison_lists::records_shown(view);
-        let selected = if records {
-            view.records().and_then(RecordChangeView::selected)
-        } else {
-            view.selected()
-        };
+        if details::narrow(ui) {
+            details::show(ui, model, "comparison", selection, |ui, model, pane| {
+                frames::panel().show(ui, |ui| match pane {
+                    Pane::List => comparison_table::show(ui, model, requests),
+                    Pane::Inspector => inspector(ui, model, records),
+                });
+            });
+            return;
+        }
         let mut list = ui.available_rect_before_wrap();
-        if records && selected.is_some() {
-            let fields = Panel::bottom("comparison-record-fields")
+        if selection(model).is_some() {
+            let fields = Panel::bottom(("comparison", records))
                 .frame(frames::panel().outer_margin(panes::GAP_ABOVE))
                 .show_separator_line(false)
                 .resizable(true)
                 .default_size((list.height() / 2.0).floor().max(PREVIEW_MIN_HEIGHT))
                 .min_size(PREVIEW_MIN_HEIGHT)
-                .show(ui, |ui| record_fields::show(ui, model));
+                .show(ui, |ui| inspector(ui, model, records));
             list.max.y = list.max.y.min(fields.response.rect.top());
-        } else if selected.is_some() {
-            let diff = Panel::bottom("comparison-diff")
-                .frame(frames::panel().outer_margin(panes::GAP_ABOVE))
-                .show_separator_line(false)
-                .resizable(true)
-                .default_size((list.height() / 2.0).floor().max(PREVIEW_MIN_HEIGHT))
-                .min_size(PREVIEW_MIN_HEIGHT)
-                .show(ui, |ui| comparison_diff::show(ui, model));
-            list.max.y = list.max.y.min(diff.response.rect.top());
         }
         ui.scope_builder(UiBuilder::new().max_rect(list), |ui| {
             frames::panel().show(ui, |ui| comparison_table::show(ui, model, requests));
         });
     } else {
         empty(ui, model.texts());
+    }
+}
+
+fn selection(model: &Model) -> Option<egui::Id> {
+    let view = model.comparison().view()?;
+    if comparison_lists::records_shown(view) {
+        view.records()
+            .and_then(RecordChangeView::selected)
+            .map(|id| egui::Id::unique(("record", id)))
+    } else {
+        view.selected().map(egui::Id::unique)
+    }
+}
+
+fn inspector(ui: &mut Ui, model: &mut Model, records: bool) {
+    if records {
+        record_fields::show(ui, model);
+    } else {
+        comparison_diff::show(ui, model);
     }
 }
 

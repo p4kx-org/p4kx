@@ -84,16 +84,13 @@ fn typing_after_select_lists_the_fields_of_the_from_type() -> TestResult {
         .ok_or("missing options")?
         .0;
     for item in options.candidates() {
-        let name = format!(
-            "{} · {}",
-            item.name(),
-            item.detail().ok_or("missing field type")?
-        );
-        assert!(
-            harness
-                .query_by_role_and_label(Role::ListBoxOption, &name)
-                .is_some(),
-            "option {name}"
+        let option = harness.get_by_role_and_label(Role::ListBoxOption, item.name());
+        let detail = item.detail().ok_or("missing field type")?;
+        assert_eq!(
+            option.accesskit_node().data().description(),
+            Some(detail),
+            "field type for {}",
+            item.name()
         );
     }
     Ok(())
@@ -259,12 +256,7 @@ fn option_id(
     name: &str,
 ) -> Result<egui::accesskit::NodeId, Box<dyn Error>> {
     let option = harness
-        .query_all_by_role(Role::ListBoxOption)
-        .find(|node| {
-            node.accesskit_node()
-                .label()
-                .is_some_and(|label| label.split(" · ").next() == Some(name))
-        })
+        .query_by_role_and_label(Role::ListBoxOption, name)
         .ok_or("missing option")?;
     let full = u128::from(option.accesskit_node().id());
     Ok(egui::accesskit::NodeId(u64::try_from(full >> 64)?))

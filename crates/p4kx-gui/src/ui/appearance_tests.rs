@@ -28,6 +28,68 @@ fn opened(language: Language, help: &str, dialog: &str) -> Harness<'static, (Mod
 }
 
 #[test]
+fn the_size_picker_preserves_saved_choices_during_device_changes() {
+    use egui::accesskit::Role;
+    use flieder_egui::design::{Capabilities, Density, DensityPreference as Choice, Message};
+
+    for language in [Language::German, Language::BritishEnglish] {
+        let mut model = Model::new(language);
+        model.set_appearance_shown(true);
+        let label = model.texts().shared(Message::Touch);
+        let mut host = Harness::builder()
+            .with_context_setup(theme::apply)
+            .with_size([1280.0, 800.0])
+            .build_ui_state(
+                |ui, (model, platform): &mut (Model, theme::Platform)| {
+                    theme::paint(ui, model.appearance, *platform, |ui, _| {
+                        super::show(ui, model, &mut ui::Requests::default());
+                    });
+                },
+                (model, theme::Platform::default()),
+            );
+        for design in [
+            Design::Flieder,
+            Design::Krt,
+            Design::Personal(Accent::Orange),
+        ] {
+            host.state_mut().0.appearance.design = design;
+            for (saved, desktop, hybrid) in [
+                (Choice::Automatic, Density::Comfortable, Density::Touch),
+                (Choice::Touch, Density::Comfortable, Density::Touch),
+                (Choice::Compact, Density::Compact, Density::Compact),
+                (
+                    Choice::Comfortable,
+                    Density::Comfortable,
+                    Density::Comfortable,
+                ),
+            ] {
+                host.state_mut().0.appearance.density = saved;
+                for (report, expected, enabled) in [
+                    (None, desktop, false),
+                    (Some(Capabilities::Unknown), desktop, false),
+                    (Some(Capabilities::Hybrid), hybrid, true),
+                    (Some(Capabilities::Precise), desktop, false),
+                    (Some(Capabilities::Touch), Density::Touch, true),
+                    (Some(Capabilities::Unknown), desktop, false),
+                ] {
+                    host.state_mut().1.capabilities = report;
+                    host.run_steps(3);
+                    let touch = host.get_by_role_and_label(Role::RadioButton, label);
+                    let style = host.ctx.style_of(host.ctx.theme());
+                    assert_eq!(
+                        style.spacing.interact_size.y,
+                        expected.target(),
+                        "{design:?} {saved:?} {report:?}"
+                    );
+                    assert_eq!(touch.accesskit_node().is_disabled(), !enabled, "{report:?}");
+                    assert_eq!(host.state().0.appearance.density, saved, "{report:?}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn compact_control_size_survives_profile_switches_until_reset() {
     use flieder_egui::design::DensityPreference;
 
@@ -164,13 +226,20 @@ fn editing_channels_preserves_the_original_srgb_after_switching_presets() {
     assert!(harness.get_by_label("Hilfe").accesskit_node().is_focused());
 }
 
-#[test]
-fn preferences_follow_the_desktop_and_reset_without_restarting() {
+fn fixed_dark_on_light_desktop() -> Harness<'static, (Model, bool)> {
     let mut harness = opened(Language::BritishEnglish, "Help", "Appearance");
     harness.input_mut().system_theme = Some(Theme::Light);
     harness.run_steps(4);
-    assert_eq!(harness.ctx.theme(), Theme::Dark, "fixed default");
+    assert_eq!(harness.ctx.theme(), Theme::Light, "initial desktop");
+    harness.get_by_label("Dark").click_accesskit();
+    harness.run_steps(3);
+    assert_eq!(harness.ctx.theme(), Theme::Dark, "fixed choice");
+    harness
+}
 
+#[test]
+fn preferences_follow_the_desktop_and_reset_without_restarting() {
+    let mut harness = fixed_dark_on_light_desktop();
     harness.get_by_label("Follow system").focus();
     harness.key_press(Key::Space);
     harness.run_steps(4);
@@ -211,6 +280,8 @@ fn preferences_follow_the_desktop_and_reset_without_restarting() {
         Some(Rgb::ORANGE),
         "custom seed survives"
     );
+    harness.input_mut().system_theme = Some(Theme::Light);
+    harness.run_steps(3);
     let reset = harness.get_by_label("Reset");
     assert_eq!(reset.rect().height(), theme::DESKTOP_DENSITY.target());
     reset.click_accesskit();
@@ -220,6 +291,7 @@ fn preferences_follow_the_desktop_and_reset_without_restarting() {
         theme::Profile::default(),
         "reset"
     );
+    assert_eq!(harness.ctx.theme(), Theme::Light, "desktop after reset");
     harness.key_press(Key::Escape);
     harness.run_steps(3);
     assert!(!harness.state().0.appearance_shown(), "closed");

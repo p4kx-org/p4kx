@@ -8,9 +8,9 @@ use serde::{Deserialize, Serialize};
 #[serde(rename_all = "kebab-case")]
 pub enum DisplayMode {
     /// Follow the desktop lightness.
-    System,
-    /// Use the product default.
     #[default]
+    System,
+    /// Use dark surfaces.
     Dark,
     /// Use light surfaces.
     Light,

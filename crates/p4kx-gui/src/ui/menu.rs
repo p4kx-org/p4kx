@@ -65,7 +65,9 @@ pub(super) fn show(ui: &mut Ui, model: &mut Model, requests: &mut Requests) {
     let header = ui.horizontal_centered(|ui| {
         brand(ui, &title);
         ui.add_space(BRAND_PADDING_RIGHT);
-        draw(ui, id, &title, model)
+        let command = draw(ui, id, &title, model);
+        super::work_tabs::header(ui, model);
+        command
     });
     let focus = id.with("opener");
     let action = header.inner;
