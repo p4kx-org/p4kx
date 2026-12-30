@@ -39,7 +39,7 @@ Die Modulnamen beziehen sich auf dieses Verzeichnis.
 | --- | --- | --- |
 | C1 | `Bar::responsive_menu_bar` | `ui/menu` liefert Menüs, Kürzel, Optionszustände und Erklärungen für gesperrte Aktionen. |
 | C2 | `Bar::context_menu_for`, `context_menu` | Entity, gespeicherte Query und XML-Zeile bestimmen das Ziel des Kontextmenüs. |
-| C3 | `Bar::tabs`, `panel_tabs_with`, `tab_panel` | `ui/preview_bar` reserviert Platz für Befehle. Die Arbeitsfläche behält den aktiven Tab auch bei einem Sprachwechsel. |
+| C3 | `Bar::tabs`, `panel_tabs_with`, `tab_panel` | `ui/preview_bar` reserviert Platz für Befehle. `ui/work_tabs` richtet Leiste und Auswahlmenü an der Arbeitsfläche aus und behält den aktiven Tab beim Sprachwechsel. |
 | C4 | `responsive::Toolbar` | `ui/panes` reserviert die gemessene Höhe umgebrochener Gruppen etwa für Charaktere und Extraktion. |
 | C5 | `Split` | Browser und Entities haben eigene Zieh- und Tastaturziele für die Teiler innerhalb eines gemeinsamen Rahmens. |
 | C6 | `scroll_space`, `panes` | `ui/work_scroll` berücksichtigt beide Scrollbalken. `ui/export_layout` verteilt Bereiche. Die Seitenleiste gehört zum Fenster. |

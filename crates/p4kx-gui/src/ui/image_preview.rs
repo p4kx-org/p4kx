@@ -58,7 +58,7 @@ fn mip_selector(
             tooltip::line(ui, origin_text(texts, &origins.mip_label));
         });
     }
-    ui.add_space(IMAGE_SELECTOR_GAP);
+    ui.add_space((IMAGE_SELECTOR_GAP - ui.spacing().item_spacing.y).max(0.0));
     clicked
 }
 

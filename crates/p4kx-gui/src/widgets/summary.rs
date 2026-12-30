@@ -148,8 +148,10 @@ impl FactsStrip {
         let width = ui.available_width();
         let overflow = sources || self.width() - FACTS_GAP + FACTS_PADDING_X > width;
         let height = if overflow {
-            self.height
-                .max(ControlLayout::new(ui, ControlRole::Toolbar).minimum.y)
+            self.height.max(2.0f32.mul_add(
+                SPACE_1,
+                ControlLayout::new(ui, ControlRole::Toolbar).minimum.y,
+            ))
         } else {
             self.height
         };
@@ -159,10 +161,11 @@ impl FactsStrip {
         if overflow {
             let title = texts.get(Text::PreviewFacts);
             let action = Action::toolbar(id.with("all"), "…").accessible_name(&title);
-            let start = (rect.right() - action.width(ui).ceil()).max(rect.left());
+            let inset = rect.shrink(SPACE_1);
+            let start = (inset.right() - action.width(ui).ceil()).max(inset.left());
             let mut slot = ui.new_child(
                 egui::UiBuilder::new()
-                    .max_rect(rect.with_min_x(start))
+                    .max_rect(inset.with_min_x(start))
                     .layout(egui::Layout::right_to_left(egui::Align::Center)),
             );
             let opener = slot.add(action);

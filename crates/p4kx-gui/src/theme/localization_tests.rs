@@ -29,7 +29,7 @@ fn the_localization_table_metrics_match_the_desktop_spec() {
 }
 
 #[test]
-fn the_localization_tab_is_listed_among_the_work_tabs() {
+fn the_desktop_spec_lists_all_work_tabs_in_navigation_order() {
     let json = spec();
 
     let tabs: Vec<&str> = json["workTabs"]["tabs"]
@@ -38,7 +38,18 @@ fn the_localization_tab_is_listed_among_the_work_tabs() {
 
     assert_eq!(
         tabs,
-        ["archive", "comparison", "query", "localization"],
+        [
+            "archive",
+            "comparison",
+            "query",
+            "localization",
+            "tags",
+            "search",
+            "entities",
+            "sounds",
+            "characters",
+            "ui",
+        ],
         "work tabs"
     );
 }

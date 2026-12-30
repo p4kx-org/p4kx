@@ -543,8 +543,8 @@ encryption marker for the game's source inputs.
   folder tree or Entry counts, and no Search tab.
 - The **Export** menu holds **Record export…**, **Export as GLB…** for a model, **Export
   Interior…** and the **P4KX catalog…**.
-- The smallest window is 640 by 400 points. Below 872 points of width the sidebar folds into a
-  rail on the left edge; a button on it shows and hides the sidebar. A toolbar that does not fit
+- The smallest window is 640 by 400 points. Below 860 points of width the sidebar folds into a
+  rail on the left edge. Its button shows and hides the sidebar. A toolbar that does not fit
   puts its actions in a line of its own, and what still does not fit scrolls.
 - **Help → Appearance** opens with **Flieder** and **Dark** on first use. Try a
   mode to see it immediately. Close the dialog to save your choices.

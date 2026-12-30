@@ -136,7 +136,8 @@ pub(crate) fn show<R>(
 
 /// Returns where the keys pressed on the focused region scroll to, or `None` when none was.
 fn keyboard_offset(ui: &Ui, stand: Stand, step: f32) -> Option<Vec2> {
-    let page = (stand.view.y - step).max(step);
+    // Whole steps keep opposite page jumps symmetric on a row grid.
+    let page = ((stand.view.y - step) / step).round().max(1.0) * step;
     let max = (stand.content - stand.view).max(Vec2::ZERO);
     let keys = [
         Key::ArrowDown,
