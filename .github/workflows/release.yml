@@ -5,6 +5,7 @@ on:
     tags: ["v*"]
   pull_request:
     paths:
+      - ".gitattributes"
       - ".github/workflows/*release*.yml"
       - ".github/actions/**"
       - "rust-toolchain.toml"

@@ -15,6 +15,7 @@ import pytest
 from p4kx_importer.package_digests import RECEIPT_NAME, file_sha256
 from p4kx_importer.soc_scene import SOC_SCENE_FILE, SOC_SCENE_VERSION
 from p4kx_importer.validate_package import main, validate_package
+from package_links import symlink_file
 from synthetic import glb, manifest, write_package
 from synthetic_soc_scene import scene as authored_scene
 
@@ -249,10 +250,7 @@ def test_default_receipt_refuses_a_symlink(tmp_path: Path) -> None:
     scene = write_package(folder)
     default = folder / RECEIPT_NAME
     external = receipt_for(folder, tmp_path / "external.json", ["scene.json"])
-    try:
-        default.symlink_to(external)
-    except OSError:
-        pytest.skip("symlinks are not available")
+    symlink_file(default, external)
     assert validate_package(scene)["digests"]["status"] == "failed"
 
 
