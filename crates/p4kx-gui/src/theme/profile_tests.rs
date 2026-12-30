@@ -357,7 +357,7 @@ fn archive_counts_preserve_the_local_plural_and_preformatted_number() -> Result<
 }
 
 #[test]
-fn flieder_dark_is_fixed_by_default_and_the_krt_seed_matches() {
+fn flieder_follows_the_system_by_default_and_the_krt_seed_matches() {
     let [red, green, blue, _] = palette::PRIMARY.to_array();
     assert_eq!(
         Theme::Orange.accent(),
@@ -369,12 +369,12 @@ fn flieder_dark_is_fixed_by_default_and_the_krt_seed_matches() {
     assert_eq!(inherited.design, Design::Flieder, "product accent");
     assert_eq!(
         inherited.mode.resolve(system, Mode::Dark),
-        Mode::Dark,
-        "stored mode"
+        Mode::LightContrast,
+        "system profile"
     );
     assert_eq!(
-        Preference::System.resolve(system, Mode::Dark),
-        Mode::LightContrast,
-        "system mode"
+        inherited.mode.resolve(None, Mode::Dark),
+        Mode::Dark,
+        "fallback without a platform signal"
     );
 }

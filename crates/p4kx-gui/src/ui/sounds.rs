@@ -1,16 +1,15 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use egui::{Color32, Frame, Label, Margin, Panel, Response, RichText, ScrollArea, Ui};
+use egui::{Color32, Frame, Label, Margin, Response, RichText, ScrollArea, Ui};
 use flieder_egui::i18n::FluentValue;
+use flieder_egui::workspace;
 
 use super::audio_preview::{self, AudioAction, Named};
+use super::details::{self, Pane};
 use super::sounds_note::player_note;
-use super::{empty, list_footer, panes, sounds_toolbar, sounds_triggers, sounds_variants};
-use crate::theme::desktop::{
-    CELL_PADDING_X, PREVIEW_HEIGHT, PREVIEW_MIN_HEIGHT, SPINNER, SPINNER_INLINE, TOOLBAR_PADDING,
-    row_height,
-};
+use super::{empty, list_footer, sounds_toolbar, sounds_triggers, sounds_variants};
+use crate::theme::desktop::{CELL_PADDING_X, SPINNER, SPINNER_INLINE, TOOLBAR_PADDING};
 use crate::theme::ink;
 use crate::theme::tokens::{FS_SM, Weight};
 use crate::theme::window_metrics::SOUNDS_TOOLBAR_MIN_HEIGHT;
@@ -78,20 +77,39 @@ fn ready(ui: &mut Ui, model: &mut Model, issues: usize) {
                 .id_salt("sounds-toolbar-scroll")
                 .max_height((ui.available_height() / 3.0).max(SOUNDS_TOOLBAR_MIN_HEIGHT))
                 .auto_shrink([false, true])
-                .show(ui, |ui| sounds_toolbar::show(ui, model));
+                .show(ui, |ui| {
+                    super::regions::clip(ui);
+                    sounds_toolbar::show(ui, model);
+                });
         });
     if issues > 0 {
         self::issues(ui, model.texts(), issues);
     }
-    let room = row_height().mul_add(-4.0, ui.available_height()).max(0.0);
-    let action = Panel::bottom("sounds-detail")
-        .frame(frames::panel().outer_margin(panes::GAP_ABOVE))
-        .show_separator_line(false)
-        .resizable(true)
-        .default_size(PREVIEW_HEIGHT.min(room))
-        .size_range(PREVIEW_MIN_HEIGHT.min(room)..=room)
-        .show(ui, |ui| detail(ui, model))
-        .inner;
+    details::show(
+        ui,
+        model,
+        "sounds",
+        |model| {
+            let sounds = model.sounds();
+            sounds
+                .selected()
+                .map(|position| egui::Id::unique((sounds.list_serial(), position)))
+        },
+        |ui, model, pane| match pane {
+            Pane::List => list(ui, model),
+            Pane::Inspector => {
+                let id = ui.make_persistent_id("sounds-detail");
+                let action = workspace::inspector(ui, id, |ui| {
+                    super::regions::clip(ui);
+                    detail_body(ui, model, model.texts())
+                });
+                apply(ui, model, action);
+            }
+        },
+    );
+}
+
+fn list(ui: &mut Ui, model: &mut Model) {
     let picked = frames::panel()
         .show(ui, |ui| {
             ui.set_min_size(ui.available_size());
@@ -100,7 +118,11 @@ fn ready(ui: &mut Ui, model: &mut Model, issues: usize) {
         .inner;
     if let Some(position) = picked {
         model.sounds_mut().select(position);
+        model.request_details();
     }
+}
+
+fn apply(ui: &Ui, model: &mut Model, action: Option<DetailAction>) {
     match action {
         Some(DetailAction::Audio(action)) => audio_preview::apply(model, action),
         Some(DetailAction::Select(position)) => {
@@ -210,18 +232,10 @@ fn count(texts: &Texts, list: &TriggerList) -> String {
     }
 }
 
+#[derive(Clone, Copy)]
 enum DetailAction {
     Select(usize),
     Audio(AudioAction),
-}
-
-fn detail(ui: &mut Ui, model: &Model) -> Option<DetailAction> {
-    let texts = model.texts();
-    ScrollArea::vertical()
-        .id_salt("sounds-detail-scroll")
-        .auto_shrink([false, false])
-        .show(ui, |ui| detail_body(ui, model, texts))
-        .inner
 }
 
 fn detail_body(ui: &mut Ui, model: &Model, texts: &Texts) -> Option<DetailAction> {
@@ -251,11 +265,9 @@ fn sounds(ui: &mut Ui, model: &Model, list: &SoundList) -> Option<DetailAction> 
         ],
     );
     let proof = origins::proof(tab);
-    ui.horizontal_wrapped(|ui| {
-        let heading = padded(ui, plain(heading, FS_SM, Weight::Bold).color(ink::text()));
-        origins::heading(heading, texts, proof);
-        origins::details(ui, texts, tab, list);
-    });
+    let title = ui.scope(|ui| workspace::title(ui, &heading, ""));
+    origins::heading(title.response, texts, proof);
+    origins::details(ui, texts, tab, list);
     origins::broken_links(ui, texts, list, proof);
     if list.variants.is_empty() {
         message(ui, texts.get(SoundsText::NoVariants), ink::muted());

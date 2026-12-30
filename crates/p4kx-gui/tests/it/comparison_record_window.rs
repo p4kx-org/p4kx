@@ -295,3 +295,48 @@ fn the_records_tab_is_missing_without_the_record_level() -> TestResult {
     );
     Ok(())
 }
+
+#[test]
+fn a_narrow_record_comparison_waits_for_a_selection_before_offering_details() -> TestResult {
+    let (_dir, old, new) = pair()?;
+    let mut harness = records_shown(
+        (&old, &new),
+        Language::BritishEnglish,
+        ("Compare", "Records"),
+    )?;
+    harness.set_size(egui::vec2(640.0, 400.0));
+    harness.run_quiet();
+    assert!(
+        harness.query_by_label("Show details").is_none(),
+        "no empty details"
+    );
+    let regions = ui::regions(&harness.ctx);
+    let work = regions.work.ok_or("missing work surface")?;
+    let room = regions.work_room.ok_or("missing scroll range")?;
+    crate::waiting::scroll_workspace_to_end(&mut harness, work, room);
+    let row = harness.get_by_label("Unreadable: libs/broken/one");
+    assert!(
+        work.contains(row.rect().center()),
+        "row {:?} outside {work:?}",
+        row.rect()
+    );
+    assert!(
+        harness.get_by_label("Records (8)").rect().bottom() <= work.top(),
+        "result tabs stay above the scrolled rows"
+    );
+    row.click();
+    harness.run_steps(4);
+    assert!(
+        harness.query_by_label("Back to list").is_some(),
+        "open the selected Record"
+    );
+    settle(&mut harness, detail_loaded)?;
+    harness.get_by_label("Back to list").click();
+    harness.run_quiet();
+    assert!(
+        harness.query_by_label("Show details").is_some(),
+        "reopen selected Record"
+    );
+    assert!(detail_loaded(harness.state()), "retained Record details");
+    Ok(())
+}

@@ -79,6 +79,8 @@ field-sources = Feldquellen anzeigen
 copy-confirmed = In die Zwischenablage kopiert
 sort-ascending = { $column }, aufsteigend
 sort-descending = { $column }, absteigend
+work-details = Details anzeigen
+work-back = Zurück zur Liste
 work-area = Arbeitsbereich
 counted-tab = { $label } ({ $number })
 menu-need-languages = Ein Archiv mit Sprachen für Record-Texte öffnen.
@@ -721,6 +723,7 @@ xml-stopped = Das Umwandeln von { $path } brach ohne Ergebnis ab.
 xml-truncated = Gekürzt: angezeigt werden die ersten { $lines } Zeilen, die ersten { $limit } des XML.
 xml-view = Umgewandeltes XML
 
+scroll-column = Zeile horizontal verschieben
 scroll-text = Textzeilen
 scroll-hex = Hexadezimalzeilen
 scroll-image = Bildansicht

@@ -68,7 +68,7 @@ current when the build, architecture or rules change.
 - [ADR-0421](docs/adr/0421-desktop-profiles-and-shared-components.md) defines four modes and
   shared themes, focus and accessibility. Obtain the theme list and Fluent runtime from
   Flieder UI through `flieder-egui`. Keep the P4KX Fluent sources and arguments local.
-  [ADR-0422](docs/adr/0422-flieder-dark-and-krt.md) sets Flieder Dark as the default.
+  [ADR-0424](docs/adr/0424-flieder-workspaces.md) follows the system with a dark fallback.
   Keep the dark orange KRT profile selectable. All profiles use Noto Sans Regular and SemiBold from
   the `noto-sans` feature. Read [the profile contract](docs/design/theme-profiles.md)
   before changing an adapter. Report separately what the shipped window supports.

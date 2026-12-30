@@ -34,7 +34,7 @@ fn with_model_selected(harness: &mut Harness<'_, Model>) -> TestResult {
 }
 
 #[test]
-fn the_list_stays_above_the_preview_of_a_model() -> TestResult {
+fn the_model_preview_keeps_the_list_reachable() -> TestResult {
     let mut found = Vec::new();
     for size in [MIN, MID, DEFAULT] {
         for (language, suffix, _, _) in LANGUAGES {
@@ -43,12 +43,74 @@ fn the_list_stays_above_the_preview_of_a_model() -> TestResult {
             };
             let (_dir, mut harness) = opened(WorkTab::Archive, language, size, renderer)?;
             with_model_selected(&mut harness)?;
+            if size == MIN {
+                check_return(&mut harness, language)?;
+            } else if size == DEFAULT {
+                let regions = ui::regions(&harness.ctx);
+                assert!(
+                    regions.list.is_some() && regions.preview.is_some(),
+                    "room for both panes"
+                );
+            }
             let name = format!("browse-model-{}x{}-{suffix}", size[0], size[1]);
             shot(&mut harness, &name)?;
             found.extend(problems(&harness, &name));
         }
     }
     assert!(found.is_empty(), "{}", found.join("\n"));
+    Ok(())
+}
+
+fn check_return(harness: &mut Harness<'_, Model>, language: p4kx_gui::Language) -> TestResult {
+    let (back, details) = if language == p4kx_gui::Language::German {
+        ("Zurück zur Liste", "Details anzeigen")
+    } else {
+        ("Back to list", "Show details")
+    };
+    let before = harness
+        .state()
+        .browser()
+        .ok_or("Archive")?
+        .selected_entry()
+        .ok_or("Entry")?;
+    let regions = ui::regions(&harness.ctx);
+    assert!(
+        regions.list.is_none() && regions.preview.is_some(),
+        "dedicated preview"
+    );
+    let button = harness.get_by_role_and_label(Role::Button, back);
+    assert!(
+        regions
+            .work
+            .ok_or("work area")?
+            .contains_rect(button.rect()),
+        "visible return action at {:?}",
+        button.rect()
+    );
+    button.focus();
+    harness.run_steps(1);
+    harness.key_press(egui::Key::Enter);
+    harness.run_quiet();
+    let regions = ui::regions(&harness.ctx);
+    assert!(
+        regions.list.is_some() && regions.preview.is_none(),
+        "dedicated list"
+    );
+    let browser = harness.state().browser().ok_or("Archive")?;
+    assert_eq!(browser.selected_entry(), Some(before), "retain selection");
+    assert_eq!(browser.search_text(), "gun.cgf", "retain search");
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Button, details)
+            .is_some(),
+        "open the retained selection"
+    );
+    crate::waiting::click_entry(harness, "gun.cgf");
+    harness.run_quiet();
+    assert!(
+        ui::regions(&harness.ctx).preview.is_some(),
+        "reopen details"
+    );
     Ok(())
 }
 
@@ -70,6 +132,7 @@ fn with_record_selected(harness: &mut Harness<'_, Model>) -> TestResult {
         .browser_mut()
         .ok_or("no Archive")?
         .pick_record(record);
+    harness.state_mut().set_preview_tab(PreviewTab::Record);
     wait_for_model(harness, "the Record search view", |model| {
         model
             .browser()

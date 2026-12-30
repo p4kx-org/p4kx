@@ -91,7 +91,12 @@ pub(crate) fn paint_row(painter: &Painter, rect: Rect, state: RowState) {
     let (fill, _) = state.colours();
     painter.rect_filled(rect, CornerRadius::ZERO, fill);
     if state == RowState::Active {
-        let bar = Rect::from_min_size(rect.min, vec2(ACTIVE_BAR, rect.height()));
+        let width = if ink::branded() {
+            f32::from(flieder_egui::design::metrics::SELECTION_WIDTH)
+        } else {
+            ACTIVE_BAR
+        };
+        let bar = Rect::from_min_size(rect.min, vec2(width, rect.height()));
         painter.rect_filled(bar, CornerRadius::ZERO, ink::accent());
     }
 }

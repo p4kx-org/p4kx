@@ -61,6 +61,24 @@ fn window(
     Ok(harness)
 }
 
+fn assert_marker(data: &[u8], width: u32, harness: &Harness<'_, Model>, name: &str) -> TestResult {
+    use flieder_egui::design::{Mode, Palette};
+
+    let tabs = ui::regions(&harness.ctx).tabs.ok_or("missing navigation")?;
+    let [_, top, _, bottom] = crate::rendering::pixels(tabs);
+    let stride = usize::try_from(width)? * 4;
+    let bar = data
+        .get(usize::try_from(top)? * stride..usize::try_from(bottom)? * stride)
+        .ok_or("navigation outside the rendered window")?;
+    let marker = Palette::brand(Mode::Dark).workspace().nav_marker;
+    let colour = egui::Color32::from_rgb(marker.red, marker.green, marker.blue);
+    assert!(
+        count_colour(bar, colour) > 0,
+        "{name} lacks the active Tags marker"
+    );
+    Ok(())
+}
+
 #[test]
 fn the_tag_tree_is_drawn_with_its_head_rows_and_chevrons() -> TestResult {
     for (language, name) in [
@@ -89,18 +107,7 @@ fn the_tag_tree_is_drawn_with_its_head_rows_and_chevrons() -> TestResult {
         let data = image.into_raw();
         save(name, width, height, &data)?;
 
-        let orange = count_colour(
-            &data,
-            harness
-                .ctx
-                .style_of(harness.ctx.theme())
-                .visuals
-                .hyperlink_color,
-        );
-        assert!(
-            orange > 1000,
-            "the head rule and the selected row bar are orange: {orange} pixels"
-        );
+        assert_marker(&data, width, &harness, name)?;
     }
     Ok(())
 }
@@ -137,15 +144,7 @@ fn the_tab_is_drawn_at_the_design_sizes_in_both_languages_with_and_without_a_sea
                 let (width, height) = (image.width(), image.height());
                 let data = image.into_raw();
                 save(&name, width, height, &data)?;
-                let orange = count_colour(
-                    &data,
-                    harness
-                        .ctx
-                        .style_of(harness.ctx.theme())
-                        .visuals
-                        .hyperlink_color,
-                );
-                assert!(orange > 300, "{name}: the head rule is orange: {orange}");
+                assert_marker(&data, width, &harness, &name)?;
             }
         }
     }

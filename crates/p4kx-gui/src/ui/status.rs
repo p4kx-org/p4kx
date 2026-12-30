@@ -97,8 +97,9 @@ fn browser_items(ui: &mut Ui, texts: &Texts, browser: &Browser) {
         Strip::new(&path, "", "").show(ui);
         return;
     }
+    let build = (!super::regions(ui.ctx()).header_build)
+        .then(|| build_label(texts, opened.build_of_archive()));
     let parts = [
-        build_label(texts, opened.build_of_archive()),
         texts.format(
             entries_text,
             &[
@@ -109,14 +110,19 @@ fn browser_items(ui: &mut Ui, texts: &Texts, browser: &Browser) {
         texts.format(Text::StatusShown, &[("number", number(browser.view_len()))]),
     ];
     let selection = selected_label(texts, browser, number);
-    archive_strip(ui, path, &selection, parts);
+    if let Some(build) = build {
+        let [entries, shown] = parts;
+        archive_strip(ui, path, &selection, [build, entries, shown]);
+    } else {
+        archive_strip(ui, path, &selection, parts);
+    }
     if browser.is_searching() {
         indicator::spinner(ui, SPINNER_INLINE);
         item(ui, texts.get(Text::StatusSearching), ink::accent());
     }
 }
 
-fn archive_strip(ui: &mut Ui, path: String, selection: &str, parts: [String; 3]) {
+fn archive_strip<const N: usize>(ui: &mut Ui, path: String, selection: &str, parts: [String; N]) {
     let gap = ui.spacing().item_spacing.x;
     let widths = parts.iter().map(|text| {
         crate::widgets::text::line(ui, plain(text, FS_XS, Weight::Regular), f32::INFINITY)

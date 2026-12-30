@@ -145,14 +145,12 @@ fn name(ui: &mut Ui, texts: &Texts, pending: &mut Selection) -> bool {
     });
     let first = pending.take_focus();
     let id = egui::Id::unique("output-target-name");
+    let editor = Edit::new(id, &label).error(problem.as_deref());
     if first {
-        ui.memory_mut(|memory| memory.request_focus(crate::widgets::field::editor_id(id)));
+        editor.target().request_focus(ui.ctx());
     }
     let (draft, original) = pending.edit_name();
-    Edit::new(id, &label)
-        .error(problem.as_deref())
-        .show_response(ui, draft, original)
-        .submitted
+    editor.show_response(ui, draft, original).submitted
 }
 
 fn notices(ui: &mut Ui, texts: &Texts, pending: &Selection) {

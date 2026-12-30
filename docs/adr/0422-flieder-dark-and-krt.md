@@ -1,6 +1,6 @@
 # Use Flieder Dark by default and keep KRT available
 
-**Status** Accepted. This decision replaces the default, density and colour source in
+**Status** The startup and reset policy is superseded by [ADR-0424](0424-flieder-workspaces.md). This decision replaces the default, density and colour source in
 [ADR-0421](0421-desktop-profiles-and-shared-components.md). Its shared component boundary,
 logo and typography rules continue to apply.
 

@@ -1,6 +1,6 @@
 # P4KX · Desktop-Vorgaben des P4KX-Designs
 
-P4KX startet mit **Flieder Dunkel**. Die [Darstellungsprofile](theme-profiles.md)
+P4KX startet mit **Flieder** und folgt der **Systemvorgabe**. Ohne Signal gilt Dunkel. Die [Darstellungsprofile](theme-profiles.md)
 legen die Farbrollen und Eingabegrößen für Flieder fest. Die folgenden Farbwerte,
 Effekte und Maße beschreiben das wählbare **KRT**-Profil bei komfortabler
 Dichte. Für die gemeinsame Segmentauswahl, Suchfelder und Zeilen gelten die
@@ -130,7 +130,12 @@ innen 4 px Abstand, damit bis zum Rand reichende rechteckige Kinder die
 gerundeten Ecken frei lassen. Die Browse-Liste hält mindestens 254 px für
 Werkzeugleiste, Tabellenkopf und eine vollständige Zeile vor. Zusammen mit der
 Vorschau ergibt das 490 px Arbeitshöhe. Das Fenster kann weiterhin auf
-640 × 400 px verkleinert werden.
+640 × 400 px verkleinert werden. Bei weniger als 840 logischen Punkten
+verfügbarer Breite am Listenbereich wechselt die Auswahl in eine eigene
+Detailansicht. **Zurück zur Liste** behält Auswahl, Suchtext und Entwurf.
+Bei ausreichender Breite bleiben Liste und Vorschau zusammen sichtbar.
+Die [Arbeitsbereiche](theme-profiles.md#arbeitsbereiche) beschreiben die
+gemeinsamen Rollen und die Aufteilung.
 
 Die sichtbaren Kontrollrahmen erreichen auf ihrem Grund mindestens 3:1.
 Kleine Beschriftungen verwenden hellen Akzent oder Weiß auf getönten

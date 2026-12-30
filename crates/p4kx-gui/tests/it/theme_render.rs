@@ -242,46 +242,7 @@ fn personal_pictures(
     Ok(())
 }
 
-#[test]
-fn the_archive_and_table_use_the_chosen_palette_after_a_switch() -> TestResult {
-    use flieder_egui::design::{Mode, Palette, Rgb};
-    use p4kx_settings::DisplayMode;
-
-    let Some(renderer) = renderer() else {
-        return Ok(());
-    };
-    let (_dir, mut harness) = opened(Language::BritishEnglish, renderer, WorkTab::Archive)?;
-    let seed = Rgb::new(0, 69, 98);
-    for (mode, choice) in [
-        (Mode::Light, DisplayMode::Light),
-        (Mode::DarkContrast, DisplayMode::DarkContrast),
-        (Mode::LightContrast, DisplayMode::LightContrast),
-    ] {
-        harness.state_mut().set_appearance(Appearance {
-            mode: choice,
-            accent: Accent::Custom,
-            custom: Some([seed.red, seed.green, seed.blue]),
-            reduce_motion: true,
-            ..Appearance::default()
-        });
-        let name = format!("archive-{mode:?}.png");
-        let snapshot = picture(&mut harness, &name)?;
-        let colours = Palette::new(mode, seed);
-        for rgb in [
-            colours.panel,
-            colours.canvas,
-            colours.accent,
-            colours.control,
-        ] {
-            let rgba = [rgb.red, rgb.green, rgb.blue, 255];
-            assert!(
-                snapshot.data.as_chunks::<4>().0.contains(&rgba),
-                "{name} {rgb:?}"
-            );
-        }
-    }
-    Ok(())
-}
+mod palette;
 
 #[test]
 fn the_browse_tab_stripes_its_rows_in_the_table_stripe() -> TestResult {
@@ -336,11 +297,45 @@ fn the_sounds_tab_stripes_its_rows_in_the_table_stripe() -> TestResult {
         entity_sounds::select_trigger(&mut harness, 1)?;
         harness.run_steps(3);
         harness.state_mut().set_appearance(krt());
+        harness.run_steps(3);
+        let variants = if language == Language::German {
+            "Sounds des Triggers"
+        } else {
+            "Sounds of the trigger"
+        };
+        harness
+            .get_by_role_and_label(Role::ScrollView, variants)
+            .focus();
+        harness.run_quiet();
+        let column = |h: &Harness<'_, Model>| {
+            h.get_by_role_and_label(Role::ColumnHeader, "Soundbank")
+                .rect()
+        };
+        let start = column(&harness);
+        for _ in 0..32 {
+            if column(&harness).right() <= SIZE[0] {
+                break;
+            }
+            harness.key_press(egui::Key::ArrowRight);
+            harness.run_steps(2);
+        }
+        let end = column(&harness);
+        assert!(
+            end.right() <= SIZE[0] && end.left() < start.left(),
+            "last column reachable"
+        );
+        assert!((end.top() - start.top()).abs() < 1.0, "rows stay in place");
         let picture = picture(&mut harness, &format!("sounds-{suffix}.png"))?;
         let head = harness
             .get_by_role_and_label(Role::ColumnHeader, "Soundbank")
             .rect();
         assert_striped(&picture, head, &format!("sounds {suffix}"));
+        harness.key_press(egui::Key::ArrowLeft);
+        harness.run_steps(2);
+        assert!(
+            column(&harness).left() > end.left(),
+            "scroll back to the left"
+        );
     }
     Ok(())
 }

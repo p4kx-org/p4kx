@@ -11,7 +11,7 @@ use crate::widgets::frames::{self, Tone};
 use crate::widgets::text::plain;
 use crate::widgets::{field, toggle};
 use crate::{ArchiveKeyText, KeyProblem, KeyReason, Model, Text, Texts};
-use flieder_egui::inputs::{Edit, EditEvent, EditResponse};
+use flieder_egui::inputs::{Edit, EditEvent, EditOutput};
 
 /// The most characters the key field takes: a key of 32 digits with room for what a paste brings
 /// along.
@@ -61,8 +61,8 @@ pub(super) fn show(ui: &Ui, model: &mut Model) {
                 )
             });
             let mut done = foot(ui, texts, ready);
-            done.submit |= input.submitted && ready;
-            done.cancel |= closed || input.event == Some(EditEvent::Revert);
+            done.submit = !input.rejected && (done.submit || input.decision.submitted && ready);
+            done.cancel |= closed || input.decision.event == Some(EditEvent::Revert);
             done.remove |= removed;
             done
         });
@@ -78,18 +78,13 @@ pub(super) fn show(ui: &Ui, model: &mut Model) {
 }
 
 fn apply(ui: &Ui, model: &mut Model, text: String, revealed: bool, done: Done) {
-    let rejected = field::exceeds_limit(&text, MAX_CHARACTERS);
     if let Some(open) = model.key_dialog_mut() {
-        if rejected {
-            ui.ctx().request_repaint();
-        } else {
-            open.set_text(text);
-        }
+        open.set_text(text);
         open.set_revealed(revealed);
     }
     if done.remove {
         model.remove_stored_key();
-    } else if done.submit && !rejected {
+    } else if done.submit {
         let ctx = ui.ctx().clone();
         model.submit_key_dialog(move || ctx.request_repaint());
     } else if done.cancel {
@@ -106,7 +101,7 @@ fn body(
     (text, revealed): (&mut String, &mut bool),
     (stored, first): (Option<&str>, bool),
     notices: Notices<'_>,
-) -> (EditResponse, bool) {
+) -> (EditOutput, bool) {
     let reason = match dialog.reason() {
         KeyReason::Menu => ArchiveKeyText::Intro,
         KeyReason::Needed => ArchiveKeyText::Needed,
@@ -177,18 +172,21 @@ fn key_field(
     text: &mut String,
     (hidden, correction): (bool, Option<&str>),
     first: bool,
-) -> EditResponse {
+) -> EditOutput {
     let id = Id::unique("archive-key-entry");
     let label = texts.get(ArchiveKeyText::Label);
     let hint = texts.get(ArchiveKeyText::Hint);
-    let editor = Edit::new(id, &label).hint(&hint).error(correction);
+    let editor = Edit::new(id, &label)
+        .char_limit(MAX_CHARACTERS)
+        .hint(&hint)
+        .error(correction);
     if first {
-        ui.memory_mut(|memory| memory.request_focus(field::editor_id(id)));
+        editor.target().request_focus(ui.ctx());
     }
     if hidden {
-        editor.masked(ui, text)
+        editor.masked_editor(ui, text)
     } else {
-        editor.show_response(ui, text, "")
+        editor.show_editor(ui, text, "")
     }
 }
 
@@ -269,8 +267,8 @@ mod tests {
         let mut host = Harness::builder().build_ui_state(
             |ui, state: &mut (String, usize, usize)| {
                 let result = key_field(ui, &texts, &mut state.0, (true, None), false);
-                state.1 += usize::from(result.submitted);
-                state.2 += usize::from(result.event == Some(EditEvent::Revert));
+                state.1 += usize::from(result.decision.submitted);
+                state.2 += usize::from(result.decision.event == Some(EditEvent::Revert));
             },
             (sample.to_owned(), 0, 0),
         );

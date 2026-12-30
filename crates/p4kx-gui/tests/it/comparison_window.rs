@@ -5,6 +5,8 @@
 
 #[path = "comparison_hotfix.rs"]
 mod hotfix;
+#[path = "comparison_narrow.rs"]
+mod narrow;
 
 use crate::comparing;
 use crate::waiting::{RunQuiet, wait_for};

@@ -79,6 +79,8 @@ field-sources = Show field sources
 copy-confirmed = Copied to clipboard
 sort-ascending = { $column }, ascending
 sort-descending = { $column }, descending
+work-details = Show details
+work-back = Back to list
 work-area = Workspace
 counted-tab = { $label } ({ $number })
 menu-need-languages = Open an Archive with Record text languages.
@@ -721,6 +723,7 @@ xml-stopped = Converting { $path } stopped without a result.
 xml-truncated = Truncated: showing the first { $lines } lines, the first { $limit } of the XML.
 xml-view = Converted XML
 
+scroll-column = Scroll line horizontally
 scroll-text = Text lines
 scroll-hex = Hexadecimal rows
 scroll-image = Picture

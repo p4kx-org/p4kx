@@ -139,6 +139,8 @@ impl Text {
             Self::SortAscending => "sort-ascending",
             Self::SortDescending => "sort-descending",
             Self::Workspace => "work-area",
+            Self::ShowDetails => "work-details",
+            Self::BackToList => "work-back",
             Self::CountedTab => "counted-tab",
             Self::MenuNeedLanguages => "menu-need-languages",
             Self::MenuBusy => "menu-busy",

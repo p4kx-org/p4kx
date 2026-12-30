@@ -59,13 +59,20 @@ pub(super) fn height(ui: &Ui) -> f32 {
     height
 }
 
-pub(super) fn show(ui: &mut Ui, model: &mut Model, requests: &mut Requests) {
+pub(super) fn show(
+    ui: &mut Ui,
+    model: &mut Model,
+    requests: &mut Requests,
+    tabs: &crate::widgets::tab::Tabs<'_, crate::WorkTab>,
+) {
     let title = model.texts().get(Text::AppTitle);
     let id = ui.make_persistent_id("application-menu");
     let header = ui.horizontal_centered(|ui| {
         brand(ui, &title);
         ui.add_space(BRAND_PADDING_RIGHT);
-        draw(ui, id, &title, model)
+        let command = draw(ui, id, &title, model);
+        super::work_tabs::header(ui, model, tabs);
+        command
     });
     let focus = id.with("opener");
     let action = header.inner;

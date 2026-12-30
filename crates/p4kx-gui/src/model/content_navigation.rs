@@ -78,6 +78,7 @@ impl Model {
 
     fn open_record(&mut self, id: RecordId, wake: impl Fn() + Send + Sync + 'static) {
         self.set_work_tab(WorkTab::Archive);
+        self.request_details();
         self.set_preview_tab(PreviewTab::Record);
         if let Some(browser) = &mut self.browser {
             browser.load_records(wake);
@@ -87,6 +88,7 @@ impl Model {
 
     fn open_entry(&mut self, (path, line): (&str, u64), wake: impl Fn() + Send + Sync + 'static) {
         self.set_work_tab(WorkTab::Archive);
+        self.request_details();
         if !matches!(self.preview_tab(), PreviewTab::Text | PreviewTab::Xml) {
             self.set_preview_tab(PreviewTab::Text);
         }

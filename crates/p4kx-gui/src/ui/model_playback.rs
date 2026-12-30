@@ -9,7 +9,7 @@ use egui::{Align, Id, Layout, Role, ScrollArea, Sense, Ui, UiBuilder, WidgetInfo
 use flieder_egui::{
     ControlLayout,
     design::ControlRole,
-    inputs::{Change, Scale},
+    inputs::Change,
     preview::{self, Timeline, Transport},
 };
 
@@ -200,8 +200,6 @@ fn transport(ui: &mut Ui, texts: &Texts, playback: &Playback, labels: &Labels) -
     let toggle = if playing { &labels.pause } else { &labels.play };
     let duration = playback.duration();
     let value = playback.fraction();
-    let jump = steps(duration).jump(ui, id.with("time"), value);
-    let scale = Scale::try_new(0.0..=1.0, 0.001).ok()?;
     let format = |fraction: f64| {
         texts.format(
             ModelText::Time,
@@ -214,25 +212,25 @@ fn transport(ui: &mut Ui, texts: &Texts, playback: &Playback, labels: &Labels) -
             ],
         )
     };
-    let timeline = Timeline {
+    let timeline = steps(duration).scale().map(|scale| Timeline {
         name: &labels.position,
         scale,
         position: f64::from(value),
         format: &format,
         seekable: duration > 0.0,
-    };
+    });
     match preview::Playback::new(id, toggle, &labels.looping).show(
         ui,
         playing,
         playback.is_looping(),
-        Some(timeline),
+        timeline,
     ) {
         Some(Transport::Play(_)) => Some(Control::Toggle),
         Some(Transport::Repeat(enabled)) => Some(Control::Loop(enabled)),
         Some(Transport::Seek(Change::Commit { value, .. })) => {
             Some(Control::Seek(f32::from_f64(value)))
         }
-        _ => jump.map(Control::Seek),
+        _ => None,
     }
 }
 

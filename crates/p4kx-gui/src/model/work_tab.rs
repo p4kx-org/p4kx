@@ -67,9 +67,18 @@ impl Model {
     /// Shows `tab` in the work surface, pausing a sound when it leaves the tab it plays in.
     pub fn set_work_tab(&mut self, tab: WorkTab) {
         if self.work_tab != tab {
+            self.details_requested = false;
             self.pause_playback();
         }
         self.work_tab = tab;
+    }
+
+    pub(crate) const fn request_details(&mut self) {
+        self.details_requested = true;
+    }
+
+    pub(crate) fn take_details_request(&mut self) -> bool {
+        std::mem::take(&mut self.details_requested)
     }
 
     /// Returns the Comparison tab.

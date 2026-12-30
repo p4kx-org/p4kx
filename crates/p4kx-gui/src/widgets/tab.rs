@@ -4,19 +4,41 @@
 use egui::{AsIdSalt, Id, Ui};
 use flieder_egui::navigation::{Bar, Event, Item};
 
-/// Preserves the product key independently of label translations and visible order.
-pub(crate) fn tabs<K: Copy + Eq + AsIdSalt>(
-    ui: &mut Ui,
+/// Localised navigation shared by measurement and the selected presentation.
+pub(crate) struct Tabs<'a, K> {
     id: Id,
-    name: &str,
-    current: K,
-    labels: &[(K, String)],
-) -> Option<K> {
-    let tabs: Vec<_> = labels
-        .iter()
-        .map(|(key, label)| Item::tab(*key, label))
-        .collect();
-    match Bar::new(id, name, &tabs).tabs(ui, current) {
+    pub(crate) name: String,
+    items: Vec<Item<'a, K>>,
+}
+
+impl<'a, K: Copy + Eq + AsIdSalt> Tabs<'a, K> {
+    pub(crate) fn new(id: Id, name: String, labels: &'a [(K, String)]) -> Self {
+        let items = labels
+            .iter()
+            .map(|(key, label)| Item::tab(*key, label))
+            .collect();
+        Self { id, name, items }
+    }
+
+    fn bar(&self) -> Bar<'_, K> {
+        Bar::new(self.id, &self.name, &self.items)
+    }
+
+    pub(crate) fn width(&self, ui: &Ui, current: K) -> f32 {
+        self.bar().tabs_width(ui, current)
+    }
+
+    pub(crate) fn workspace(&self, ui: &mut Ui, current: K) -> Option<K> {
+        selection(self.bar().tabs(ui, current))
+    }
+
+    pub(crate) fn panel(&self, ui: &mut Ui, current: K) -> Option<K> {
+        selection(self.bar().panel_tabs(ui, current))
+    }
+}
+
+fn selection<K>(event: Option<Event<K>>) -> Option<K> {
+    match event {
         Some(Event::Select(key)) => Some(key),
         _ => None,
     }
@@ -46,25 +68,39 @@ mod tests {
                         ..Default::default()
                     };
                     theme::paint(ui, profile, theme::Platform::default(), |ui, _| {
-                        super::tabs(
-                            ui,
+                        let tabs = super::Tabs::new(
                             ui.make_persistent_id("areas"),
-                            "Bereiche",
-                            labels.len() - 1,
+                            "Bereiche".into(),
                             &labels,
                         );
+                        tabs.workspace(ui, labels.len() - 1);
                     });
                 },
                 Design::Flieder,
             );
         for design in [Design::Flieder, Design::Krt, Design::Flieder] {
             *harness.state_mut() = design;
+            harness.set_size(egui::vec2(220.0, 100.0));
+            harness.run_steps(3);
+            let tab = harness.get_by_role_and_label(Role::Tab, "UI");
+            assert_eq!(tab.accesskit_node().is_selected(), Some(true), "{design:?}");
+            let rect = tab.rect();
+            assert!(
+                rect.width() >= 36.0 && rect.left() >= 0.0 && rect.right() <= 220.0,
+                "{design:?}: {rect:?}"
+            );
+
+            harness.set_size(egui::vec2(96.0, 100.0));
             harness.run_steps(3);
             let button = harness.get_by_role_and_label(Role::Button, "Bereiche");
-            assert_eq!(button.accesskit_node().data().value(), Some("UI"));
+            assert_eq!(
+                button.accesskit_node().data().value(),
+                Some("UI"),
+                "{design:?}"
+            );
             let rect = button.rect();
             assert!(
-                rect.width() >= 36.0 && rect.right() <= 220.0,
+                rect.width() >= 36.0 && rect.left() >= 0.0 && rect.right() <= 96.0,
                 "{design:?}: {rect:?}"
             );
         }

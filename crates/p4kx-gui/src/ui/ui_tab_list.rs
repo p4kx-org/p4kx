@@ -21,6 +21,7 @@ use crate::widgets::tooltip;
 use crate::{Model, Texts, UiFilesStatus, UiMode, UiScreensStatus, UiText, format};
 
 /// What the user picked in a list.
+#[derive(Clone, Copy)]
 pub(super) enum Picked {
     File(usize),
     Ship(usize),

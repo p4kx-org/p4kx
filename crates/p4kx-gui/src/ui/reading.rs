@@ -37,16 +37,27 @@ impl Row {
 pub(super) struct Page {
     id: Id,
     count: usize,
-    lanes: usize,
+    columns: Columns,
     gutter: f32,
 }
 
+pub(super) enum Columns {
+    One(String),
+    Pair([String; 2]),
+}
+
 impl Page {
-    pub(super) fn numbered(ui: &Ui, id: Id, count: usize, largest: usize) -> Self {
-        Self::new(ui, id, count, &largest.to_string())
+    pub(super) fn numbered(
+        ui: &Ui,
+        id: Id,
+        count: usize,
+        largest: usize,
+        columns: Columns,
+    ) -> Self {
+        Self::new(ui, id, count, &largest.to_string(), columns)
     }
 
-    pub(super) fn new(ui: &Ui, id: Id, count: usize, sample: &str) -> Self {
+    pub(super) fn new(ui: &Ui, id: Id, count: usize, sample: &str, columns: Columns) -> Self {
         let gutter = ui
             .painter()
             .layout_no_wrap(
@@ -60,14 +71,9 @@ impl Page {
         Self {
             id,
             count,
-            lanes: 1,
+            columns,
             gutter,
         }
-    }
-
-    pub(super) const fn paired(mut self) -> Self {
-        self.lanes = 2;
-        self
     }
 
     pub(super) fn show(
@@ -133,27 +139,31 @@ impl Page {
         inspect: &mut impl FnMut(&Ui, usize, Response),
     ) {
         let lines = Lines::new(self.id, self.count).gutter(self.gutter);
-        let lines = if self.lanes == 2 {
-            lines.paired()
-        } else {
-            lines
+        let names;
+        let (lines, labels): (_, &[&str]) = match &self.columns {
+            Columns::One(label) => (lines, &[label.as_str()]),
+            Columns::Pair(pair) => {
+                names = pair.each_ref().map(String::as_str);
+                (lines.paired(), &names)
+            }
         };
         let ctx = ui.ctx().clone();
         // Lines borrows decoded text until both lanes have been laid out.
         let first = Cell::new(None);
         let capacity = visible_rows(height, stride).min(self.count);
         let slots: Vec<OnceCell<Option<Row>>> = std::iter::repeat_with(OnceCell::new)
-            .take(capacity * self.lanes)
+            .take(capacity * labels.len())
             .collect();
         let slot = |index: usize, side: usize| {
             let start = first.get().unwrap_or(index);
             first.set(Some(start));
-            slots.get(index.checked_sub(start)? * self.lanes + side)
+            slots.get(index.checked_sub(start)? * labels.len() + side)
         };
         let mut responses = Vec::new();
-        lines.show_with(
+        lines.show_named(
             ui,
             jump,
+            labels,
             |index, side| {
                 slot(index, side)?
                     .get_or_init(|| source(index, side))
@@ -188,4 +198,44 @@ impl Page {
 fn visible_rows(height: f32, stride: f32) -> usize {
     // One partially visible first row and one look-ahead row.
     (height / stride).ceil() as usize + 2
+}
+
+#[cfg(test)]
+mod tests {
+    use egui::accesskit::Role;
+    use egui::{Id, Key};
+    use egui_kittest::Harness;
+    use egui_kittest::kittest::Queryable;
+    use flieder_egui::reading::Lines;
+
+    use super::{Columns, Page, Row};
+
+    #[test]
+    fn horizontal_keys_move_only_the_focused_diff_column() {
+        let id = Id::unique("diff");
+        let labels = ["Old", "New"];
+        let mut host = Harness::builder().with_size([480.0, 180.0]).build_ui(|ui| {
+            let columns = Columns::Pair(labels.map(str::to_owned));
+            Page::numbered(ui, id, 1, 1, columns).show(
+                ui,
+                "Diff",
+                None,
+                |_, _| Some(Row::plain("1", "wide line ".repeat(100))),
+                |_, _, _| {},
+            );
+        });
+        let lines = Lines::new(id, 1).paired();
+        let columns = labels.into_iter().enumerate();
+        for (index, label) in columns {
+            host.get_by_role_and_label(Role::ScrollView, label).focus();
+            host.run_steps(2);
+            host.key_press(Key::ArrowRight);
+            host.run_steps(2);
+            assert!(lines.column(&host.ctx, index).unwrap().offset > 0.0);
+            assert_eq!(lines.column(&host.ctx, 1 - index).unwrap().offset, 0.0);
+            host.key_press(Key::Home);
+            host.run_steps(2);
+            assert_eq!(lines.column(&host.ctx, index).unwrap().offset, 0.0);
+        }
+    }
 }

@@ -57,18 +57,21 @@ pub(crate) const fn px(value: f32) -> i8 {
     value as i8
 }
 
-/// The frame of the header: the bar surface, its padding and room for the two-point accent rule.
+/// Header with balanced padding around the menu.
 pub(crate) fn header() -> Frame {
-    Frame::NONE.fill(ink::bar()).inner_margin(Margin {
+    Frame::NONE.fill(ink::header()).inner_margin(Margin {
         left: px(HEADER_PADDING_X),
         right: px(HEADER_PADDING_X),
-        top: 1,
-        bottom: 3,
+        top: if ink::branded() { 2 } else { 1 },
+        bottom: if ink::branded() { 2 } else { 3 },
     })
 }
 
-/// Paints the two-point accent rule under the header at `rect`.
+/// Paints the product rule for KRT and personal accents.
 pub(crate) fn header_rule(ui: &Ui, rect: Rect) {
+    if ink::branded() {
+        return;
+    }
     let rule = Rect::from_min_max(pos2(rect.left(), rect.bottom() - 2.0), rect.max);
     ui.painter()
         .rect_filled(rule, CornerRadius::ZERO, ink::accent());
@@ -101,7 +104,11 @@ pub(crate) fn panel() -> Frame {
     Frame::NONE
         .fill(ink::panel())
         .stroke(Stroke::new(ink::edge(), ink::rule()))
-        .corner_radius(CORNER_BOX)
+        .corner_radius(if ink::branded() {
+            CornerRadius::same(flieder_egui::design::metrics::CONTROL_RADIUS)
+        } else {
+            CORNER_BOX
+        })
         .inner_margin(Margin::same(px(PANEL_INSET)))
 }
 

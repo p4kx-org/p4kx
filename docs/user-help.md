@@ -167,6 +167,11 @@ are closed until you reload it.
 
 ## Extracting
 
+For a single file, follow the [bilingual quick guide](guide/README.md).
+In a narrow workspace, selecting a row opens its details. **Back to list**
+restores the list with your search and selection. **Show details** reopens the
+current item. Use the checkbox to include an Entry in an Extraction.
+
 **Extract selected…**, **Extract shown…** and **Extract all…** open the dialog **Extract
 Entries** with the scope, the target (a new folder `SC-EXPORT-<Channel>-<Build>-<time>` inside the chosen
 folder, or an existing folder) and what to do with files that already exist. The target cannot be
@@ -478,6 +483,9 @@ from 0, a bare index applies to every group that has it). `p4kx entity glb`,
 
 ## Characters
 
+In short windows, the detail level, materials and export controls appear above the body
+choices in the scrollable left column. This leaves more height for the 3D view.
+
 The **Characters** tab composes a Character and shows it in 3D. Choose the **Body** (male or
 female; a head can decide it), the **Head** from the Archive or from a CHF character file saved by
 the character customiser, and the **Armour and clothing**: a Loadout (an outfit of a character
@@ -533,9 +541,11 @@ encryption marker for the game's source inputs.
 ## The window
 
 - The tab bar has **Browse**, **Comparison**, **Query**, **Localisation**, **Tags**, **Search**,
-  **Entities**, **Sounds**, **Characters** and **UI**. When space runs out, **Workspace**
-  shows the selected tab and opens a list of the others. In the **Entities** tree, press
+  **Entities**, **Sounds**, **Characters** and **UI**. The tab bar scrolls horizontally
+  to keep the active tab visible. In very narrow spaces, **Workspace** opens a list of tabs. In the **Entities** tree, press
   Shift+F10 and choose **Record path** to copy the path or select that Entity.
+- In Text, Hex and XML previews, focus **Scroll line horizontally** and use Left, Right,
+  Home or End. The two sides of a line comparison scroll horizontally independently.
 - The sidebar lists the detected Channels
   (Archive menu: **Open Archive…**, **Open DataForge file…** for a `Game2.dcb` kept on its own,
   **Add folder…**, **Add Archive…**, **Convert folder…**, **Recent Archives**), or you
@@ -546,7 +556,7 @@ encryption marker for the game's source inputs.
 - The smallest window is 640 by 400 points. Below 860 points of width the sidebar folds into a
   rail on the left edge. Its button shows and hides the sidebar. A toolbar that does not fit
   puts its actions in a line of its own, and what still does not fit scrolls.
-- **Help → Appearance** opens with **Flieder** and **Dark** on first use. Try a
+- **Help → Appearance** opens with **Flieder** and **Follow system** on first use. Try a
   mode to see it immediately. Close the dialog to save your choices.
 - **Flieder** offers dark and light surfaces, each with a high-contrast option.
   **Follow system** uses desktop lightness and falls back to dark.
@@ -555,15 +565,16 @@ encryption marker for the game's source inputs.
   orange or **Custom**. Enter red, green and blue values from 0 to 255. The window
   adjusts text and focus colours for readability and keeps the original custom colour.
 - **Density** controls the size of buttons, fields and rows independently of colour.
-  **Automatic** uses **Comfortable** with a precise pointer and **Touch** on a
-  touchscreen. On Windows with both a mouse and a touchscreen, choose **Compact**
+  **Automatic** uses **Comfortable** until touch input is confirmed. **Touch**
+  is available only while the system reports a touchscreen or detects a touch.
+  On Windows with both a mouse and a touchscreen, choose **Compact**
   or **Comfortable** to override automatic touch sizing. Touch-only input keeps
   large targets. P4KX remembers your preference when devices change.
 - In a group such as **Detail**, use the arrow keys to move focus and Space or
   Enter to select a level. Tab moves to the next control.
 - **Reduce motion** stops transitions and animated progress indicators. Windows
   contrast themes and disabled animations take precedence while active. **Reset**
-  restores Flieder Dark and automatic sizing, and clears your custom colour.
+  restores Flieder, system lightness and automatic sizing, and clears your custom colour.
 - Every appearance uses Noto Sans. **Language** switches between German and British
   English. The first start follows the system language.
 - **Graphics.** On Windows the 3D view opens a Direct3D 12 instance first, so the Vulkan

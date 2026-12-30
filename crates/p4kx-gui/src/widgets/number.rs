@@ -52,24 +52,22 @@ pub(crate) fn mip(
         log::error!("Invalid mip level limit {maximum}");
         return false;
     };
+    let label = texts.get(T::TextureMipLevel);
+    let editor = Number::new(id, &label, scale);
     let mut draft = ui
         .data_mut(|data| data.remove_temp::<Draft>(id))
         .filter(|draft| {
             enabled
                 && draft.confirmed == *value
-                && ui
-                    .ctx()
-                    .read_response(crate::widgets::field::editor_id(id))
-                    .is_some()
+                && ui.ctx().read_response(editor.target().id()).is_some()
         })
         .unwrap_or_else(|| Draft::new(*value));
-    let label = texts.get(T::TextureMipLevel);
     let error = (!draft.valid(maximum))
         .then(|| texts.format(T::TextureMipInvalid, &[("max", maximum.into())]));
     ui.add_enabled_ui(enabled, |ui| {
         ui.columns(2, |parts| {
             let [field, track] = parts else { return };
-            let editor = Number::new(id, &label, scale).error(error.as_deref());
+            let editor = editor.error(error.as_deref());
             let event = editor.show(field, &mut draft.text, f64::from(*value), parse, |n| {
                 level(n).to_string()
             });

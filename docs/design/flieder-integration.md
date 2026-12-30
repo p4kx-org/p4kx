@@ -1,6 +1,6 @@
 # Flieder UI im P4KX-Fenster
 
-P4KX bindet `flieder-egui =0.7.0` mit `fluent` und `noto-sans` ein.
+P4KX bindet `flieder-egui =0.9.0` mit `fluent` und `noto-sans` ein.
 Die Bibliothek stellt die Bedienelemente bereit. P4KX liefert Daten,
 Befehle, Texte und die Anbindung an das Betriebssystem. Die Tabelle nennt
 für jeden Prüfpunkt einen konkreten Einsatz im [Fenster](../../crates/p4kx-gui/src/).
@@ -26,7 +26,7 @@ Die Modulnamen beziehen sich auf dieses Verzeichnis.
 | --- | --- | --- |
 | B1 | `Field::search_response` | `ui/search` zeigt Treffer und Fehler. Leeren gibt den Fokus zurück. Die Ansicht entscheidet über die Ausführung. |
 | B2 | `Edit` | `ui/output_target` und `widgets/field` trennen den Entwurf vom gültigen Wert. Escape verwirft Änderungen. |
-| B3 | `Edit::masked` | `ui/archive_key` verwaltet Eingabelänge, Sichtbarkeit und Bestätigung des Archivschlüssels. |
+| B3 | `Edit::masked_editor` | `ui/archive_key` verwaltet Eingabelänge, Sichtbarkeit und Bestätigung des Archivschlüssels. |
 | B4 | `Choice::heading`, `combo_with_action` | `ui/archive_picker` unterscheidet erkannte und zuletzt verwendete Archive vom Öffnen einer Datei. |
 | B5 | `Number`, `Scale` | `widgets/number` verwendet dieselben Grenzen für Mip-Stufen und Schieberegler. Ungültige Entwürfe sperren den Start. |
 | B6 | `Slider::show_phased`, `Change` | Zielrichtung und Gesichtsausdruck trennen Vorschau und Übernahme. Audio erlaubt direktes Springen. |
@@ -77,10 +77,10 @@ Die Modulnamen beziehen sich auf dieses Verzeichnis.
 
 | Punkt | Flieder UI | Einsatz und Prüfmerkmal |
 | --- | --- | --- |
-| F1 | `Lines::show_with` | `ui/reading` liefert sichtbare Text-, Hex- und XML-Zeilen und ordnet Quellaktionen der richtigen Zeile zu. |
+| F1 | `Lines::show_named` | `ui/reading` liefert sichtbare Text-, Hex- und XML-Zeilen und ordnet Quellaktionen der richtigen Zeile zu. |
 | F2 | `Lines::paired` | Der Vergleich scrollt beide Seiten vertikal gemeinsam. P4KX ordnet die Zeilen zu und kennzeichnet Lücken. |
 | F3 | `Playback`, `Timeline`, `clock` | `ui/model_playback` bietet Wiedergabe, Schleife und Position. Audio verwendet die Uhr und eigene Werte für Position und Lautstärke. |
-| F4 | `Viewport` | `ui/model_view` trennt die Werkzeugzeile von der Kamerasteuerung. Zurücksetzen kann keine Drehung auslösen. |
+| F4 | `Viewport::canvas` | `ui/model_view` trennt die Werkzeugzeile von der Kamerasteuerung. Zurücksetzen kann keine Drehung auslösen. |
 | F5 | `segmented::show` | `ui/segments` übergibt Detailstufen, Materialwahl und Filter mit getrennten Namen und Zählertexten. |
 
 ## Profile und Prüfung
@@ -93,24 +93,21 @@ Die Modulnamen beziehen sich auf dieses Verzeichnis.
 | G4 | Fluent-Katalog | `texts` löst gemeinsame Bezeichnungen und P4KX-Texte für Deutsch und britisches Englisch auf. |
 | G5 | `Action` im Profiltest | `widgets/button_tests` prüft Messung, Sperre, Maus, Tastatur und AccessKit in vier Modi, drei Dichten und drei Fenster-Skalierungs-Paaren. |
 
-## Grenzen der Version 0.7.0
+## Eingabe und Fokus
 
-- **C9, F1 und F2** — Die Tastatur steuert den gemeinsamen vertikalen
-  Ausschnitt. Für breite Zeilen hat jede Spalte eine eigene horizontale
-  Scrollleiste. Die Bibliothek stellt keinen horizontalen Tastatursprung
-  für eine einzelne Spalte bereit.
-- **B6 und F3** — Die Pfeil- und Seitentasten verwenden die P4KX-Schritte.
-  AccessKit meldet für die kontinuierlichen Wiedergaberegler die feine
-  Einrastung des Zeigers. Flieder koppelt diese Werte. Der Host erkennt
-  den Fokus innerhalb der Reglerfläche für die Wiedergabebefehle.
-- **B7** — Die Vorschläge zeigen den Namen und den Typ in einer Zeile.
-  Fehler stehen mit Zeile und Spalte unter dem Editor. Farbige Markierungen
-  im Eingabetext, ein hervorgehobenes Präfix und eine getrennt ausgerichtete
-  Typspalte sind mit dieser Version nicht verfügbar.
-- **B2, B3, B5 und B7** — P4KX verwirft zu lange Änderungen vollständig.
-  Fokus und Auswahl hängen von den internen Editor-IDs ab. Beim Klick in
-  das Vorschlagsfenster behält der Editor den Fokus bis zur Übernahme.
-  Tests sichern diese Bindungen beim Paketwechsel ab.
+- **C9, F1 und F2** — Die äußere Fläche verschiebt die Zeilen vertikal.
+  Jede Spalte erhält einen eigenen Fokus und einen übersetzten Namen.
+  Links, Rechts, Pos1 und Ende bewegen nur die fokussierte Spalte.
+- **B6 und F3** — `Scale::try_with_steps` trennt das Raster für die Maus
+  von Pfeil- und Seitenschritten. Die Antwort des Reglers liefert den
+  Tastaturfokus für die Audiowiedergabe.
+- **B7** — `Suggestions::show_response` übernimmt Auswahl, Vorschlagsfenster
+  und Scrollen zum Cursor. Der Editor zeigt Typen neben den Namen und
+  markiert den zu ersetzenden Text oder die fehlerhafte Stelle.
+  P4KX rechnet Bytebereiche in Zeichenpositionen um und zeigt die Diagnose
+  zusätzlich als Text unter dem Editor.
+- **B2, B3 und B5** — `Edit::char_limit` verwirft zu lange Änderungen als
+  Ganzes. `EditorTarget` vermittelt Fokus und Auswahl.
 
 ## Prüfung
 

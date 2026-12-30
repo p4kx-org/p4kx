@@ -18,6 +18,21 @@ pub(crate) struct Stand {
     pub(crate) content: Vec2,
 }
 
+impl Stand {
+    /// Combines horizontal columns with the separately scrolling rows of a table.
+    pub(crate) fn table(outer: &ScrollAreaOutput<ScrollAreaOutput<()>>) -> Self {
+        let rows = &outer.inner;
+        Self {
+            offset: vec2(
+                outer.state.clamped_offset().x,
+                rows.state.clamped_offset().y,
+            ),
+            view: vec2(outer.inner_rect.width(), rows.inner_rect.height()),
+            content: vec2(outer.content_size.x, rows.content_size.y),
+        }
+    }
+}
+
 /// A row a region scrolls to once: `serial` tells one request from the next, and `applied` holds
 /// the serial of the one a region scrolled to last.
 #[derive(Clone, Copy, Debug)]

@@ -88,10 +88,19 @@ fn colour(tint: Tint, normal: Color32) -> Color32 {
 /// clicked. The table has a scope of its own, so that its column dividers end with its rows and
 /// do not run on through the footer of the list above it.
 pub(super) fn show(ui: &mut Ui, grid: &Grid<'_>) -> Option<usize> {
-    ui.scope(|ui| show_table(ui, grid)).inner
-}
-
-fn show_table(ui: &mut Ui, grid: &Grid<'_>) -> Option<usize> {
+    let width: f32 = grid
+        .widths
+        .iter()
+        .zip(&grid.laid.heads)
+        .map(|(column, label)| match column {
+            Width::Initial(width) => *width,
+            Width::Rest => {
+                let title = caps(label, TABLE_HEAD_SIZE, Weight::Bold, TABLE_HEAD_TRACKING);
+                let text = line(ui, title, f32::INFINITY).size().x.ceil();
+                2.0f32.mul_add(CELL_PADDING_X, text).max(SOUND_COLUMN_MIN)
+            }
+        })
+        .sum();
     let region = scroll_region::begin(
         ui,
         (ui.scope_id().with((grid.salt, "region")), || {
@@ -101,21 +110,25 @@ fn show_table(ui: &mut Ui, grid: &Grid<'_>) -> Option<usize> {
     );
     let hovered_id = ui.scope_id().with((grid.salt, "hovered-row"));
     let hovered = ui.data(|data| data.get_temp::<usize>(hovered_id));
-    ui.spacing_mut().item_spacing = Vec2::ZERO;
-    let left = ui.max_rect().left();
-    let focus_ui = ui.new_child(egui::UiBuilder::new());
-    let mut table = builder(ui, grid);
+    let mut columns = egui::ScrollArea::horizontal()
+        .id_salt((grid.salt, "columns"))
+        .auto_shrink([false, true]);
     if let Some(offset) = region.requested() {
-        table = table.vertical_scroll_offset(offset.y);
+        columns = columns.horizontal_scroll_offset(offset.x);
     }
     let mut outcome = Outcome::default();
-    let output = body(&focus_ui, table, grid, (left, hovered), &mut outcome);
-    let stand = Stand {
-        offset: output.state.clamped_offset(),
-        view: output.inner_rect.size(),
-        content: output.content_size,
-    };
-    region.finish(ui, output.inner_rect, stand);
+    let output = columns.show(ui, |ui| {
+        ui.set_min_width(width + ui.spacing().scroll.allocated_width());
+        ui.spacing_mut().item_spacing = Vec2::ZERO;
+        let left = ui.max_rect().left();
+        let focus_ui = ui.new_child(egui::UiBuilder::new());
+        let mut table = builder(ui, grid);
+        if let Some(offset) = region.requested() {
+            table = table.vertical_scroll_offset(offset.y);
+        }
+        body(&focus_ui, table, grid, (left, hovered), &mut outcome)
+    });
+    region.finish(ui, output.inner_rect, Stand::table(&output));
     ui.data_mut(|data| match outcome.hovered {
         Some(index) => {
             data.insert_temp(hovered_id, index);

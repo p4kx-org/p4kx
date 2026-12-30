@@ -147,14 +147,10 @@ mod tests {
             .build_ui_state(
                 |ui, platform: &mut Platform| {
                     theme::paint(ui, profile, *platform, |ui, _| {
-                        let precise = matches!(
-                            platform.capabilities,
-                            Some(Capabilities::Precise | Capabilities::Hybrid)
-                        );
-                        let density = if precise {
-                            Density::Compact
-                        } else {
+                        let density = if platform.capabilities == Some(Capabilities::Touch) {
                             Density::Touch
+                        } else {
+                            Density::Compact
                         };
                         assert_eq!(ink::density(), density);
                         assert_eq!(ui.spacing().interact_size.y, density.target());

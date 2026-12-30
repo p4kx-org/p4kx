@@ -27,15 +27,20 @@ pub(super) fn show(ui: &mut Ui, model: &mut Model) {
         });
         let export_width = button::width(ui, Kind::Cta, &texts.get(T::ExportAction));
         let id = ui.make_persistent_id("character-toolbar");
-        super::panes::toolbar(ui, id, |toolbar| {
-            let picked = toolbar.group(Id::unique("settings"), settings_width, |ui| {
-                settings(ui, tab, texts)
-            });
-            let exported = toolbar.group(Id::unique("export"), export_width, |ui| {
-                export_button(ui, tab, texts)
-            });
-            exported.or(picked)
-        })
+        if settings_width > ui.available_width() {
+            let picked = settings(ui, tab, texts);
+            export_button(ui, tab, texts).or(picked)
+        } else {
+            super::panes::toolbar(ui, id, |toolbar| {
+                let picked = toolbar.group(Id::unique("settings"), settings_width, |ui| {
+                    settings(ui, tab, texts)
+                });
+                let exported = toolbar.group(Id::unique("export"), export_width, |ui| {
+                    export_button(ui, tab, texts)
+                });
+                exported.or(picked)
+            })
+        }
     };
     match ask {
         Some(Ask::Lod(level)) => model.characters_mut().set_lod(level),

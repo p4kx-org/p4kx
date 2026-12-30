@@ -10,6 +10,7 @@ use super::{
 use crate::theme::assembly_metrics::ASSEMBLY_PANEL_MIN_HEIGHT;
 use crate::theme::character_metrics::CHARACTER_REPORT_HEIGHT;
 use crate::theme::desktop::{SIDEBAR_MAX_WIDTH, SIDEBAR_MIN_WIDTH, SIDEBAR_WIDTH, TOOLBAR_PADDING};
+use crate::theme::window_metrics::WORK_MIN_HEIGHT;
 use crate::widgets::frames::{self, px};
 use crate::{CharacterText, EntityText, Model};
 
@@ -28,12 +29,15 @@ pub(super) fn show(ui: &mut Ui, model: &mut Model, requests: &mut Requests) {
         model.start_characters(move || ctx.request_repaint());
     }
     tick(ui, model);
-    frames::panel()
-        .inner_margin(Margin::same(px(TOOLBAR_PADDING)))
-        .show(ui, |ui| character_toolbar::show(ui, model));
+    let short = ui.clip_rect().height() < WORK_MIN_HEIGHT;
+    if !short {
+        frames::panel()
+            .inner_margin(Margin::same(px(TOOLBAR_PADDING)))
+            .show(ui, |ui| character_toolbar::show(ui, model));
+    }
     frames::panel().show(ui, |ui| {
         ui.set_min_size(ui.available_size());
-        side_by_side(ui, model, requests);
+        side_by_side(ui, model, requests, short);
     });
     character_chooser::show(ui, model);
 }
@@ -52,7 +56,7 @@ fn tick(ui: &Ui, model: &mut Model) {
     }
 }
 
-fn side_by_side(ui: &mut Ui, model: &mut Model, requests: &mut Requests) {
+fn side_by_side(ui: &mut Ui, model: &mut Model, requests: &mut Requests, short: bool) {
     Panel::left("characters-choices")
         .frame(super::panes::INNER)
         .resizable(true)
@@ -62,7 +66,14 @@ fn side_by_side(ui: &mut Ui, model: &mut Model, requests: &mut Requests) {
             ScrollArea::vertical()
                 .id_salt("characters-choices-scroll")
                 .auto_shrink(false)
-                .show(ui, |ui| character_choices::show(ui, model, requests));
+                .show(ui, |ui| {
+                    if short {
+                        egui::Frame::NONE
+                            .inner_margin(Margin::same(px(TOOLBAR_PADDING)))
+                            .show(ui, |ui| character_toolbar::show(ui, model));
+                    }
+                    character_choices::show(ui, model, requests);
+                });
         });
     Panel::bottom("characters-report")
         .frame(super::panes::INNER)

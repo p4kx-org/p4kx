@@ -6,6 +6,7 @@ use egui::{Align, Layout, Margin, Panel, Ui, UiBuilder, vec2};
 use flieder_egui::progress::Task;
 
 use super::archive_picker::{self, Picked};
+use super::details::{self, Pane};
 use super::search::eyebrow;
 use super::{
     Dialog, Requests, comparison_diff, comparison_lists, comparison_schema, comparison_summary,
@@ -28,14 +29,44 @@ const SIDES: [(ComparisonSide, ComparisonText); 2] = [
     (ComparisonSide::New, ComparisonText::NewArchive),
 ];
 
+const HEADER: &str = "comparison-header-height";
+pub(super) const TOOLBAR: &str = "comparison-toolbar-height";
+
+pub(super) fn minimum_height(ui: &Ui, model: &Model) -> f32 {
+    let Some(view) = model.comparison().view() else {
+        return 0.0;
+    };
+    let measured = |key| {
+        ui.data(|d| d.get_temp::<f32>(egui::Id::unique(key)))
+            .unwrap_or_default()
+    };
+    let panel = frames::panel().total_margin().sum().y;
+    let rows = crate::theme::desktop::row_height() * 2.0;
+    let list = measured(TOOLBAR) + rows;
+    let result = if comparison_lists::schema_shown(view) {
+        PREVIEW_MIN_HEIGHT
+    } else if details::narrow(ui) {
+        list.max(PREVIEW_MIN_HEIGHT) + details::action_height(ui)
+    } else if selection(model).is_some() {
+        list + PREVIEW_MIN_HEIGHT + panel + f32::from(panes::GAP_ABOVE.top)
+    } else {
+        list
+    };
+    frames::inset().total_margin().sum().y + measured(HEADER) + panel + result
+}
+
 /// Shows the Comparison tab: the pickers and levels, the progress, and the result.
-pub(super) fn show(ui: &mut Ui, model: &mut Model, requests: &mut Requests) {
+pub(super) fn show(ui: &mut Ui, model: &mut Model, requests: &mut Requests, pinned: bool) {
+    let top = ui.cursor().top();
     frames::panel()
         .inner_margin(Margin::same(px(TOOLBAR_PADDING)))
         .show(ui, |ui| setup(ui, model, requests));
     if model.comparison().view().is_some() {
         comparison_summary::show(ui, model);
-        comparison_lists::tabs(ui, model);
+        if !pinned {
+            comparison_lists::tabs(ui, model);
+        }
+        panes::remember_height(ui, HEADER, top);
         let Some(view) = model.comparison().view() else {
             return;
         };
@@ -44,36 +75,50 @@ pub(super) fn show(ui: &mut Ui, model: &mut Model, requests: &mut Requests) {
             return;
         }
         let records = comparison_lists::records_shown(view);
-        let selected = if records {
-            view.records().and_then(RecordChangeView::selected)
-        } else {
-            view.selected()
-        };
+        if details::narrow(ui) {
+            details::show(ui, model, "comparison", selection, |ui, model, pane| {
+                frames::panel().show(ui, |ui| match pane {
+                    Pane::List => comparison_table::show(ui, model, requests),
+                    Pane::Inspector => inspector(ui, model, records),
+                });
+            });
+            return;
+        }
         let mut list = ui.available_rect_before_wrap();
-        if records && selected.is_some() {
-            let fields = Panel::bottom("comparison-record-fields")
+        if selection(model).is_some() {
+            let fields = Panel::bottom(("comparison", records))
                 .frame(frames::panel().outer_margin(panes::GAP_ABOVE))
                 .show_separator_line(false)
                 .resizable(true)
                 .default_size((list.height() / 2.0).floor().max(PREVIEW_MIN_HEIGHT))
                 .min_size(PREVIEW_MIN_HEIGHT)
-                .show(ui, |ui| record_fields::show(ui, model));
+                .show(ui, |ui| inspector(ui, model, records));
             list.max.y = list.max.y.min(fields.response.rect.top());
-        } else if selected.is_some() {
-            let diff = Panel::bottom("comparison-diff")
-                .frame(frames::panel().outer_margin(panes::GAP_ABOVE))
-                .show_separator_line(false)
-                .resizable(true)
-                .default_size((list.height() / 2.0).floor().max(PREVIEW_MIN_HEIGHT))
-                .min_size(PREVIEW_MIN_HEIGHT)
-                .show(ui, |ui| comparison_diff::show(ui, model));
-            list.max.y = list.max.y.min(diff.response.rect.top());
         }
         ui.scope_builder(UiBuilder::new().max_rect(list), |ui| {
             frames::panel().show(ui, |ui| comparison_table::show(ui, model, requests));
         });
     } else {
         empty(ui, model.texts());
+    }
+}
+
+fn selection(model: &Model) -> Option<egui::Id> {
+    let view = model.comparison().view()?;
+    if comparison_lists::records_shown(view) {
+        view.records()
+            .and_then(RecordChangeView::selected)
+            .map(|id| egui::Id::unique(("record", id)))
+    } else {
+        view.selected().map(egui::Id::unique)
+    }
+}
+
+fn inspector(ui: &mut Ui, model: &mut Model, records: bool) {
+    if records {
+        record_fields::show(ui, model);
+    } else {
+        comparison_diff::show(ui, model);
     }
 }
 

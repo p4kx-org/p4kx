@@ -26,7 +26,9 @@ use crate::{
 
 /// Shows the list panel of the changes: the Filter, the report and the sortable list.
 pub(super) fn show(ui: &mut Ui, model: &mut Model, requests: &mut Requests) {
+    let top = ui.cursor().top();
     toolbar(ui, model, requests);
+    super::panes::remember_height(ui, super::comparison::TOOLBAR, top);
     if model
         .comparison()
         .view()
@@ -49,7 +51,10 @@ pub(super) fn show(ui: &mut Ui, model: &mut Model, requests: &mut Requests) {
     };
     match action {
         Some(ListAction::Sort(column)) => view.sort_by(column),
-        Some(ListAction::Select(id)) => view.select(id),
+        Some(ListAction::Select(id)) => {
+            view.select(id);
+            model.request_details();
+        }
         None => {}
     }
 }

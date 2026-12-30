@@ -48,10 +48,13 @@ fn the_navigation_clears_the_rail_in_each_density() -> TestResult {
     };
     let (_dir, mut harness) = opened(WorkTab::Archive, Language::German, MIN, renderer)?;
     for density in [
-        ControlDensity::Touch,
         ControlDensity::Compact,
         ControlDensity::Comfortable,
+        ControlDensity::Touch,
     ] {
+        if density == ControlDensity::Touch {
+            crate::waiting::start_touch(&harness);
+        }
         for accent in [Accent::Flieder, Accent::Krt] {
             harness.state_mut().set_appearance(Appearance {
                 density,
@@ -190,6 +193,41 @@ fn the_buttons_of_the_search_and_localization_tabs_show_without_scrolling_at_the
                 "{tab:?} {language:?}: the button {label} at {button:?} lies outside {work:?}"
             );
         }
+    }
+    Ok(())
+}
+
+#[test]
+fn the_wide_header_keeps_the_build_and_navigation_together() -> TestResult {
+    for language in Language::ALL {
+        let Some(renderer) = renderer() else {
+            return Ok(());
+        };
+        let (_dir, mut harness) = opened(WorkTab::Archive, language, [2560.0, 1080.0], renderer)?;
+        let regions = ui::regions(&harness.ctx);
+        let tabs = regions.tabs.ok_or("navigation")?;
+        assert!(
+            regions.header.ok_or("header")?.contains_rect(tabs),
+            "inline navigation {tabs:?}"
+        );
+        assert!(regions.header_build, "build in header");
+        let body = regions.list.ok_or("list")?;
+        assert!(
+            body.width() <= f32::from(flieder_egui::design::metrics::WORKSPACE_LIMIT),
+            "bounded width {body:?}"
+        );
+        assert!(
+            (body.center().x - regions.work.ok_or("workspace")?.center().x).abs() <= 1.0,
+            "centred list"
+        );
+        super::shot(&mut harness, &format!("wide-{}", language.tag()))?;
+        harness.set_size(egui::vec2(MIN[0], MIN[1]));
+        harness.run_steps(4);
+        let small = ui::regions(&harness.ctx);
+        assert!(
+            small.tabs.ok_or("compact navigation")?.top() >= small.header.ok_or("header")?.bottom(),
+            "second row"
+        );
     }
     Ok(())
 }

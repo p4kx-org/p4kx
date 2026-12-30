@@ -87,7 +87,42 @@ pub(crate) fn wait_polling_described<T>(
     Ok(())
 }
 
+pub(crate) fn start_touch(harness: &Harness<'_, Model>) {
+    harness.event(egui::Event::Touch {
+        device_id: egui::TouchDeviceId(1),
+        id: egui::TouchId(1),
+        phase: egui::TouchPhase::Start,
+        pos: egui::pos2(1.0, 1.0),
+        force: None,
+    });
+}
+
+pub(crate) fn scroll_workspace_to_end(
+    harness: &mut Harness<'_, Model>,
+    work: egui::Rect,
+    room: egui::Rect,
+) {
+    harness.hover_at(work.left_center() + egui::vec2(4.0, 0.0));
+    harness.event(egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta: egui::vec2(0.0, -room.height()),
+        phase: egui::TouchPhase::Move,
+        modifiers: egui::Modifiers::NONE,
+        source: egui::MouseWheelSource::Wheel,
+    });
+    harness.run_quiet();
+}
+
 pub(crate) fn click_entry(harness: &mut Harness<'_, Model>, name: &str) {
+    // Reveal the outer workspace before targeting a virtualised Archive row.
+    let work = p4kx_gui::ui::regions(&harness.ctx).work;
+    let header = harness.query_by_role_and_label(Role::Button, "Name");
+    if let Some((header, work)) = header.zip(work)
+        && header.rect().bottom() > work.bottom()
+    {
+        header.scroll_to_me();
+        harness.run_quiet();
+    }
     harness.get_by_label(name).scroll_to_me();
     harness.run_steps(4);
     reveal(harness, name);

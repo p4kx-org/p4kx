@@ -32,48 +32,30 @@ pub(super) fn controls(
     volume: f32,
 ) -> Option<AudioAction> {
     let id = ui.make_persistent_id(("audio", serial));
-    let time = id.with("position");
-    let level = id.with("volume");
-    let space = ui.input(|i| i.key_pressed(Key::Space))
-        && !ui.ctx().egui_wants_keyboard_input()
-        && (ui.memory(egui::Memory::focused).is_none()
-            || slider::focused(ui, time)
-            || slider::focused(ui, level));
-    let mut action = space.then_some(AudioAction::Toggle);
     let toggle = texts.get(if player.is_playing() {
         AudioText::Pause
     } else {
         AudioText::Play
     });
-    let duration = player.duration();
-    let volume_name = texts.get(AudioText::Volume);
-    let mut tracks = |ui: &mut Ui| {
-        let remaining = ui.available_size_before_wrap().x;
-        let width = (remaining - ui.spacing().item_spacing.x - SLIDER_WIDTH).max(SLIDER_WIDTH);
-        if !duration.is_zero() {
-            ui.vertical(|ui| {
-                ui.set_width(width);
-                action = seek(ui, time, texts, player).or_else(|| action.take());
-            });
-        }
-        ui.vertical(|ui| {
-            ui.set_width(SLIDER_WIDTH);
-            if let Some(value) = slider::seek(ui, level, &volume_name, volume, VOLUME, |v| {
-                format!("{:.0} %", v * 100.0)
-            }) {
-                action = Some(AudioAction::Volume(value));
-            }
-        });
+    let button = Action::toolbar(id.with("play"), &toggle);
+    let inline =
+        2.0f32.mul_add(SLIDER_WIDTH + AUDIO_CONTROL_GAP, button.width(ui)) <= ui.available_width();
+    let group = |ui: &mut Ui| {
+        ui.spacing_mut().item_spacing.x = AUDIO_CONTROL_GAP;
+        let play = ui.add(button).clicked();
+        let (focused, action) = tracks(ui, texts, player, volume, id, inline);
+        (play, focused, action)
     };
-    let play = ui
-        .horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing.x = AUDIO_CONTROL_GAP;
-            let play = ui.add(Action::toolbar(id.with("play"), &toggle)).clicked();
-            tracks(ui);
-            play
-        })
-        .inner;
-    if play {
+    let (play, track_focused, mut action) = if inline {
+        ui.horizontal(group)
+    } else {
+        ui.vertical(group)
+    }
+    .inner;
+    let space = ui.input(|i| i.key_pressed(Key::Space))
+        && !ui.ctx().egui_wants_keyboard_input()
+        && (ui.memory(egui::Memory::focused).is_none() || track_focused);
+    if play || (space && action.is_none()) {
         action = Some(AudioAction::Toggle);
     }
     if let Some(reason) = player.failure() {
@@ -87,7 +69,47 @@ pub(super) fn controls(
     action
 }
 
-fn seek(ui: &mut Ui, time: egui::Id, texts: &Texts, player: &Player) -> Option<AudioAction> {
+fn tracks(
+    ui: &mut Ui,
+    texts: &Texts,
+    player: &Player,
+    volume: f32,
+    id: egui::Id,
+    inline: bool,
+) -> (bool, Option<AudioAction>) {
+    let time = id.with("position");
+    let level = id.with("volume");
+    let mut track_focused = false;
+    let mut action = None;
+    let volume_name = texts.get(AudioText::Volume);
+    let remaining = ui.available_size_before_wrap().x;
+    let width = if inline {
+        (remaining - ui.spacing().item_spacing.x - SLIDER_WIDTH).max(SLIDER_WIDTH)
+    } else {
+        ui.available_width()
+    };
+    if !player.duration().is_zero() {
+        ui.vertical(|ui| {
+            ui.set_width(width);
+            let track = seek(ui, time, texts, player);
+            track_focused |= track.focused;
+            action = track.value.map(AudioAction::Seek);
+        });
+    }
+    ui.vertical(|ui| {
+        ui.set_width(if inline { SLIDER_WIDTH } else { width });
+        let track = slider::seek(ui, level, &volume_name, volume, VOLUME, |v| {
+            format!("{:.0} %", v * 100.0)
+        });
+        track_focused |= track.focused;
+        if let Some(value) = track.value {
+            action = Some(AudioAction::Volume(value));
+        }
+    });
+    (track_focused, action)
+}
+
+fn seek(ui: &mut Ui, time: egui::Id, texts: &Texts, player: &Player) -> slider::Seek {
     let duration = player.duration();
     let position = texts.get(AudioText::Position);
     let format = |fraction| {
@@ -107,7 +129,6 @@ fn seek(ui: &mut Ui, time: egui::Id, texts: &Texts, player: &Player) -> Option<A
         steps(player),
         format,
     )
-    .map(AudioAction::Seek)
 }
 
 fn steps(player: &Player) -> Steps {

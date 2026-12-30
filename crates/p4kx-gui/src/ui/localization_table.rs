@@ -65,16 +65,7 @@ pub(super) fn show(
         picked,
         hovered: hovered_now,
     } = outcome;
-    let rows = &output.inner;
-    let stand = Stand {
-        offset: vec2(
-            output.state.clamped_offset().x,
-            rows.state.clamped_offset().y,
-        ),
-        view: vec2(output.inner_rect.width(), rows.inner_rect.height()),
-        content: vec2(output.content_size.x, rows.content_size.y),
-    };
-    region.finish(ui, output.inner_rect, stand);
+    region.finish(ui, output.inner_rect, Stand::table(&output));
     ui.data_mut(|data| {
         if let Some(index) = hovered_now {
             data.insert_temp(hovered_id, index);

@@ -64,11 +64,31 @@ fn the_lod_controls_follow_the_saved_size_at_desktop_scale() -> TestResult {
     };
     let scale = 1.5;
     window.harness.set_pixels_per_point(scale);
-    for (density, pixels, name) in [
-        (ControlDensity::Compact, 42.0, "detail-compact.png"),
-        (ControlDensity::Comfortable, 54.0, "detail-comfortable.png"),
-        (ControlDensity::Touch, 72.0, "detail-touch.png"),
+    for (density, pixels, name, touch) in [
+        (ControlDensity::Compact, 42.0, "detail-compact.png", false),
+        (
+            ControlDensity::Comfortable,
+            54.0,
+            "detail-comfortable.png",
+            false,
+        ),
+        (
+            ControlDensity::Touch,
+            54.0,
+            "detail-desktop-saved-touch.png",
+            false,
+        ),
+        (ControlDensity::Touch, 72.0, "detail-touch.png", true),
     ] {
+        if touch {
+            window.harness.event(egui::Event::Touch {
+                device_id: egui::TouchDeviceId(1),
+                id: egui::TouchId(1),
+                phase: egui::TouchPhase::Start,
+                pos: egui::pos2(1.0, 1.0),
+                force: None,
+            });
+        }
         window.harness.state_mut().set_appearance(Appearance {
             density,
             ..Appearance::default()

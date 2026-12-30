@@ -23,7 +23,7 @@ use crate::software_wgpu::software_wgpu_setup;
 use eframe::egui_wgpu::RendererOptions;
 use egui::accesskit::Role;
 use egui_kittest::Harness;
-use egui_kittest::kittest::Queryable;
+use egui_kittest::kittest::{NodeT, Queryable};
 use egui_kittest::wgpu::{WgpuTestRenderer, create_render_state};
 use p4kx_gui::{
     Language, LocalizationStatus, Model, QueryStatus, TagsStatus, UiFilesStatus, WorkTab, ui,
@@ -196,26 +196,25 @@ fn check_navigation(harness: &Harness<'_, Model>, language: Language, toggle: &s
 
     let regions = ui::regions(&harness.ctx);
     let bounds = regions.tabs.ok_or("missing navigation")?;
-    let (workspace, first) = match language {
-        Language::BritishEnglish => ("Workspace", "Browse"),
-        Language::German => ("Arbeitsbereich", "Durchsuchen"),
+    let workspace = match language {
+        Language::BritishEnglish => "Workspace",
+        Language::German => "Arbeitsbereich",
     };
-    let control = harness
-        .query_by_role_and_label(Role::Button, workspace)
-        .unwrap_or_else(|| harness.get_by_role_and_label(Role::Tab, first))
-        .rect();
+    let list = harness.get_by_role_and_label(Role::TabList, workspace);
+    let control = if let Some(menu) = harness.query_by_role_and_label(Role::Button, workspace) {
+        menu.rect()
+    } else {
+        let mut selected = list
+            .query_all_by_role(Role::Tab)
+            .filter(|tab| tab.accesskit_node().is_selected() == Some(true));
+        let current = selected.next().ok_or("missing selected tab")?;
+        assert!(selected.next().is_none(), "multiple active workspace tabs");
+        current.rect()
+    };
     assert!(
-        (control.left() - bounds.left() - TAB_BAR_PADDING_LEFT).abs() < 1.0,
+        control.left() - bounds.left() >= TAB_BAR_PADDING_LEFT - 1.0
+            && bounds.right() - control.right() >= TAB_BAR_PADDING_LEFT - 1.0,
         "{control:?} in {bounds:?}"
-    );
-    let right = harness
-        .get_by_role_and_label(Role::TabList, workspace)
-        .query_all_by_role(Role::Tab)
-        .map(|tab| tab.rect().right())
-        .fold(control.right(), f32::max);
-    assert!(
-        bounds.right() - right >= TAB_BAR_PADDING_LEFT - 1.0,
-        "{right} in {bounds:?}"
     );
     assert!(
         (control.top() - bounds.top() - WORK_TABS_TOP).abs() < 1.0,

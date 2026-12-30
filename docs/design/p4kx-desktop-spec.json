@@ -1,13 +1,18 @@
 {
   "profiles": {
-    "default": {"source": "flieder", "mode": "dark"},
+    "default": {"source": "flieder", "mode": "system"},
     "flieder": {
       "palette": "Palette::brand",
       "modes": ["dark", "light", "dark-contrast", "light-contrast", "system"],
       "systemFallback": "dark",
       "input": {"precise": {"minimum": 36, "gap": 8}, "touch": {"minimum": 48, "gap": 12}},
       "type": {"small": 12, "body": 14, "heading": 20},
-      "edge": {"normal": 1, "contrast": 2}
+      "edge": {"normal": 1, "contrast": 2},
+      "workspace": {
+        "limit": 1800, "heading": 36, "panelRadius": 2, "selectionWidth": 4,
+        "inspector": {"minWidth": 340, "maxWidth": 456, "heading": 30, "gap": 20, "padding": 24, "topRule": 3},
+        "narrow": "separate details and return action below 840 available points"
+      }
     },
     "krt": {"mode": "dark", "accent": "#E77E23", "tokens": "desktop"},
     "personal": {"accents": "Theme::BUILT_INS", "custom": "sRGB"}
@@ -651,7 +656,7 @@
   "workTabs": {
     "dsClass": "tab-nav / tab",
     "tabs": ["archive", "comparison", "query", "localization", "tags", "search", "entities", "sounds", "characters", "ui"],
-    "position": "above every workspace, with the same side insets as the panel and the same top inset as the sidebar toggle",
+    "position": "in the Flieder header when the measured tabs and status fit, otherwise in a separate row with protected insets",
     "paddingTop": 12,
     "metrics": "tabBar"
   },

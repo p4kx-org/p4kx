@@ -4,6 +4,7 @@
 use egui::{Align, Label, Layout, Margin, Ui};
 use flieder_egui::i18n::FluentValue;
 
+use super::details::{self as route, Pane};
 use super::entity_loadout;
 use super::entity_view;
 use super::search::{self, Search};
@@ -38,6 +39,11 @@ pub(super) fn minimum_height(ui: &Ui, model: &Model) -> f32 {
     toolbar
         + frames::inset().total_margin().sum().y
         + frames::panel().total_margin().sum().y
+        + if route::narrow(ui) {
+            route::action_height(ui)
+        } else {
+            0.0
+        }
         + panes::handle(ui)
         + ASSEMBLY_PANEL_MIN_HEIGHT
         + entity_loadout::minimum_height(ui)
@@ -172,6 +178,19 @@ fn body(ui: &mut Ui, model: &mut Model) {
 }
 
 fn ready(ui: &mut Ui, model: &mut Model) {
+    if route::narrow(ui) {
+        route::show(
+            ui,
+            model,
+            "entities",
+            |model| model.entities().selected().map(egui::Id::unique),
+            |ui, model, pane| match pane {
+                Pane::List => entities(ui, model),
+                Pane::Inspector => details(ui, model),
+            },
+        );
+        return;
+    }
     let width = ui.available_width();
     let minimum = (width - SIDEBAR_MAX_WIDTH - panes::handle(ui)).max(SIDEBAR_MIN_WIDTH);
     let label = model.texts().get(crate::Text::EntitySplit);
@@ -183,33 +202,38 @@ fn ready(ui: &mut Ui, model: &mut Model) {
         [SIDEBAR_MIN_WIDTH, minimum],
         SIDEBAR_WIDTH.min(width / 2.0),
         |left, right| {
-            let picked = panes::INNER
-                .show(left, |ui| {
-                    let EntitiesStatus::Ready(list) = model.entities().status() else {
-                        return None;
-                    };
-                    let shown = (model.entities().filter(), model.entities().query());
-                    footer(ui, model.texts(), list, shown);
-                    if list.shown_len() == 0 {
-                        message(ui, model.texts().get(EntityText::NoMatch));
-                        return None;
-                    }
-                    entity_list::show(ui, model.texts(), list, model.entities().selected())
-                })
-                .inner;
-            match picked {
-                Some(entity_list::Action::Select(position)) => {
-                    let ctx = left.ctx().clone();
-                    model.select_entity(position, move || ctx.request_repaint());
-                }
-                Some(entity_list::Action::Toggle(position)) => {
-                    model.entities_mut().toggle_variants(position);
-                }
-                None => {}
-            }
+            entities(left, model);
             details(right, model);
         },
     );
+}
+
+fn entities(left: &mut Ui, model: &mut Model) {
+    let picked = panes::INNER
+        .show(left, |ui| {
+            let EntitiesStatus::Ready(list) = model.entities().status() else {
+                return None;
+            };
+            let shown = (model.entities().filter(), model.entities().query());
+            footer(ui, model.texts(), list, shown);
+            if list.shown_len() == 0 {
+                message(ui, model.texts().get(EntityText::NoMatch));
+                return None;
+            }
+            entity_list::show(ui, model.texts(), list, model.entities().selected())
+        })
+        .inner;
+    match picked {
+        Some(entity_list::Action::Select(position)) => {
+            let ctx = left.ctx().clone();
+            model.request_details();
+            model.select_entity(position, move || ctx.request_repaint());
+        }
+        Some(entity_list::Action::Toggle(position)) => {
+            model.entities_mut().toggle_variants(position);
+        }
+        None => {}
+    }
 }
 
 fn details(ui: &mut Ui, model: &mut Model) {

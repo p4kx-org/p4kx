@@ -48,15 +48,24 @@ pub(super) fn show(ui: &mut Ui, model: &mut Model, requests: &mut Requests) {
 
 fn editor(ui: &mut Ui, model: &mut Model, notes: &Notes) {
     ui.spacing_mut().item_spacing = vec2(TOOLBAR_PADDING, TOOLBAR_PADDING);
-    let mut run = query_editor::show(ui, model, &notes.label, &notes.hint);
+    let mut run = query_editor::show(
+        ui,
+        model,
+        &notes.label,
+        &notes.hint,
+        notes.alert.as_ref().map(|message| message.text()),
+    );
     if let Some(alert) = &notes.alert {
-        frames::danger_alert(ui, |ui| {
-            ui.set_min_width(ui.available_width());
-            ui.add(Label::new(Arc::clone(alert)).selectable(true));
-            if let Some(span) = model.query().mark() {
-                query_editor::diagnostic(ui, model.query().text(), &span);
-            }
-        });
+        let query = model.query();
+        let annotated = query
+            .mark()
+            .is_some_and(|span| query_editor::diagnostic(ui, query.text(), &span));
+        if !annotated {
+            frames::danger_alert(ui, |ui| {
+                ui.set_min_width(ui.available_width());
+                ui.add(Label::new(Arc::clone(alert)).selectable(true));
+            });
+        }
     }
     let mut cancel = false;
     let mut save = false;
