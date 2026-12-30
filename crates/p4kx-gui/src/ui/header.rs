@@ -8,7 +8,7 @@ use flieder_egui::navigation::Event;
 use flieder_egui::workspace::NavigationHeader;
 
 use super::{regions, status};
-use crate::theme::desktop::{BRAND_PADDING_RIGHT, HEADER_HEIGHT};
+use crate::theme::desktop::{BRAND_GAP, BRAND_PADDING_RIGHT, HEADER_HEIGHT};
 use crate::theme::ink;
 use crate::theme::tokens::TOUCH_TARGET;
 use crate::widgets::frames;
@@ -16,6 +16,24 @@ use crate::widgets::indicator;
 use crate::widgets::tab::Tabs;
 use crate::{Model, WorkTab};
 
+fn command_reservation(
+    ui: &Ui,
+    tabs: &Tabs<'_, WorkTab>,
+    current: WorkTab,
+    headings: &[String],
+) -> Option<f32> {
+    if !ink::branded() || (ui.spacing().item_spacing.x - BRAND_GAP).abs() > f32::EPSILON {
+        return None;
+    }
+    let remaining = ui.available_width() - tabs.width(ui, current);
+    if remaining <= 0.0 {
+        return None;
+    }
+    let reserved = commands_width(ui, headings);
+    (reserved <= remaining).then_some(reserved)
+}
+
+#[must_use]
 fn commands_width(ui: &Ui, headings: &[String]) -> f32 {
     let gap = ink::density().size(ControlRole::Toolbar).gap;
     headings
@@ -25,6 +43,7 @@ fn commands_width(ui: &Ui, headings: &[String]) -> f32 {
         .unwrap_or_default()
 }
 
+#[must_use]
 fn height(ui: &Ui) -> f32 {
     let mut height = HEADER_HEIGHT + (ink::target(TOUCH_TARGET) - TOUCH_TARGET);
     if Viewport::from_width(ui.ctx().content_rect().width()) == Viewport::Compact {
@@ -42,10 +61,8 @@ pub(super) fn show<R>(
     commands: impl FnOnce(&mut Ui, &Model) -> R,
 ) -> InnerResponse<R> {
     let panel = Panel::top("menu").show_separator_line(false);
-    let reserved = commands_width(ui, headings);
     let current = model.work_tab();
-    let combined = ink::branded() && tabs.width(ui, current) + reserved <= ui.available_width();
-    let header = if combined {
+    let header = if let Some(reserved) = command_reservation(ui, tabs, current, headings) {
         let build = model
             .browser()
             .filter(|_| !model.is_dataforge_file())

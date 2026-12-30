@@ -3,17 +3,19 @@
 
 use crate::theme::desktop::{TAB_BAR_PADDING_LEFT, WORK_TABS_TOP};
 use crate::theme::ink;
-use crate::theme::window_metrics::{BROWSE_LIST_MIN_HEIGHT, WORK_MIN_HEIGHT};
+use crate::theme::window_metrics::{
+    BROWSE_LIST_MIN_HEIGHT, SOUNDS_TOOLBAR_MIN_HEIGHT, WORK_MIN_HEIGHT,
+};
 use crate::widgets::frames;
 use crate::widgets::tab::Tabs;
 use crate::{
     CharacterText, ComparisonText, ContentSearchText, EntityText, LocalizationText, Model,
     QueryText, SoundsText, TagsText, Text, UiText, WorkTab,
 };
-use egui::{Frame, Margin, Ui};
+use egui::{Frame, Id, Margin, Ui};
 use flieder_egui::design::metrics;
 use flieder_egui::icons::Icon;
-use flieder_egui::workspace;
+use flieder_egui::workspace::{self, HeadlineSize};
 
 const WORK_TABS: [(WorkTab, Text, Icon); 10] = [
     (
@@ -52,11 +54,49 @@ const WORK_TABS: [(WorkTab, Text, Icon); 10] = [
     (WorkTab::Ui, Text::Ui(UiText::Tab), Icon::NewWindow),
 ];
 
-pub(super) fn labels(model: &Model) -> Vec<(WorkTab, String, Icon)> {
-    let file = model.is_dataforge_file();
+type Label = (WorkTab, String, Icon);
+
+#[must_use]
+pub(super) struct Navigation<'a> {
+    pub(super) tabs: Tabs<'a, WorkTab>,
+    labels: &'a [Label],
+}
+
+impl<'a> Navigation<'a> {
+    pub(super) fn new(model: &Model, labels: &'a [Label]) -> Self {
+        let tabs = Tabs::with_icons(
+            Id::unique("work-tabs"),
+            model.texts().get(Text::Workspace),
+            labels,
+        );
+        Self { tabs, labels }
+    }
+
+    fn heading(&self, ui: &Ui, current: WorkTab, minimum: f32) -> Option<(&str, HeadlineSize)> {
+        if !ink::branded() || super::details::narrow(ui) {
+            return None;
+        }
+        let (_, name, _) = self.labels.iter().find(|(tab, ..)| *tab == current)?;
+        let size = workspace::measure_headline(ui, &self.tabs.name, name, &[]);
+        let protected = match current {
+            WorkTab::Archive | WorkTab::Comparison => WORK_MIN_HEIGHT + BROWSE_LIST_MIN_HEIGHT,
+            WorkTab::Sounds => WORK_MIN_HEIGHT + SOUNDS_TOOLBAR_MIN_HEIGHT,
+            _ => WORK_MIN_HEIGHT,
+        };
+        let fits = ui.clip_rect().height() >= minimum.max(protected) + size.height;
+        fits.then_some((name, size))
+    }
+}
+
+fn roles(file: bool) -> impl Iterator<Item = (WorkTab, Text, Icon)> {
     WORK_TABS
         .into_iter()
-        .filter(|(tab, ..)| !(file && tab.needs_entries()))
+        .filter(move |(tab, ..)| !(file && tab.needs_entries()))
+}
+
+#[must_use]
+pub(super) fn labels(model: &Model) -> Vec<Label> {
+    roles(model.is_dataforge_file())
         .map(|(tab, text, icon)| (tab, model.texts().get(text), icon))
         .collect()
 }
@@ -90,33 +130,52 @@ pub(super) fn show(ui: &mut Ui, model: &mut Model, tabs: &Tabs<'_, WorkTab>) {
 pub(super) fn content<R>(
     ui: &mut Ui,
     model: &mut Model,
+    navigation: &Navigation<'_>,
     minimum: f32,
     draw: impl FnOnce(&mut Ui, &mut Model) -> R,
 ) -> R {
-    let Some((_, key, _)) = WORK_TABS.iter().find(|(tab, ..)| *tab == model.work_tab()) else {
-        return frames::inset().show(ui, |ui| draw(ui, model)).inner;
-    };
-    if !ink::branded() || super::details::narrow(ui) {
-        return frames::inset().show(ui, |ui| draw(ui, model)).inner;
-    }
-    let category = model.texts().get(Text::Workspace);
-    let name = model.texts().get(*key);
-    let size = workspace::measure_headline(ui, &category, &name, &[]);
-    let protected = match model.work_tab() {
-        WorkTab::Archive | WorkTab::Comparison => WORK_MIN_HEIGHT + BROWSE_LIST_MIN_HEIGHT,
-        WorkTab::Sounds => {
-            WORK_MIN_HEIGHT + crate::theme::window_metrics::SOUNDS_TOOLBAR_MIN_HEIGHT
-        }
-        _ => WORK_MIN_HEIGHT,
-    };
-    let fits = ui.clip_rect().height() >= minimum.max(protected) + size.height;
-    if !fits && ui.available_width() <= f32::from(metrics::WORKSPACE_LIMIT) {
+    let heading = navigation.heading(ui, model.work_tab(), minimum);
+    let constrain = ink::branded() && ui.available_width() > f32::from(metrics::WORKSPACE_LIMIT);
+    if heading.is_none() && !constrain {
         return frames::inset().show(ui, |ui| draw(ui, model)).inner;
     }
     workspace::body(ui, |ui| {
-        if fits {
-            workspace::headline(ui, &category, &name, size.reserved, |_| {});
+        if let Some((name, size)) = heading {
+            workspace::headline(ui, &navigation.tabs.name, name, size.reserved, |_| {});
         }
         draw(ui, model)
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::Value;
+
+    use super::roles;
+
+    #[test]
+    fn icons_follow_workspace_keys_when_a_dataforge_file_filters_the_tabs() {
+        let spec: Value = serde_json::from_str(include_str!(
+            "../../../../docs/design/p4kx-desktop-spec.json"
+        ))
+        .unwrap_or_else(|error| panic!("desktop metrics: {error}"));
+        let keys = &spec["workTabs"]["tabs"];
+        let icons = &spec["workTabs"]["icons"];
+        for file in [false, true] {
+            let actual: Vec<_> = roles(file)
+                .map(|(tab, _, icon)| {
+                    (format!("{tab:?}").to_ascii_lowercase(), format!("{icon:?}"))
+                })
+                .collect();
+            let expected = if file { 4 } else { 10 };
+            assert_eq!(actual.len(), expected, "visible workspaces");
+            for (key, role) in actual {
+                let position = keys
+                    .as_array()
+                    .and_then(|tabs| tabs.iter().position(|tab| tab == key.as_str()))
+                    .unwrap_or_else(|| panic!("missing workspace {key}"));
+                assert_eq!(icons[position], role, "symbol for {key}");
+            }
+        }
+    }
 }

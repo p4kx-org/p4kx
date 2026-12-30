@@ -22,8 +22,9 @@ Bei der Messung und beim Zeichnen wird dieselbe Liste verwendet.
 
 `ui/header` übergibt der `NavigationHeader`-Komponente die Produktmarke,
 die Build-Angabe und die Breite der Menübefehle einschließlich der Abstände.
-Bei knapper Breite bleiben die Produktmenüs im Kopf und die Navigation
-steht mit eigenen Abständen über dem Arbeitsbereich.
+Bei knapper Breite und bei abweichenden Dichteabständen bleiben die
+Produktmenüs im Kopf und die Navigation steht über dem Arbeitsbereich.
+Zwischen Bild- und Wortmarke liegen in allen Dichten acht Punkte.
 `measure_headline` misst den Titel für die aktuelle Schrift und Sprache.
 `ui/details` verwendet `Details::set_inspector_enabled` und die gemeinsamen
 Beschriftungen für Wechsel und Rückkehr. Auswahl und Entwürfe hält P4KX.

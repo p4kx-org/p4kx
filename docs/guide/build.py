@@ -29,7 +29,12 @@ BODY = "NotoSans"
 STRONG = "NotoSans-SemiBold"
 LEADING = 18
 PARAGRAPH_GAP = 5
+HEADER_BASELINE_TO_TITLE = 48
+TITLE_SIZE = 29
+TITLE_LEADING = 36
 TITLE_AFTER = 14
+SECTION_SIZE = 18
+SECTION_LEADING = 24
 SECTION_BEFORE = 20
 SECTION_AFTER = 12
 
@@ -104,17 +109,17 @@ class Page:
         self.label("30. Dezember 2026" if german else "30 December 2026",
                    RIGHT, 12, self.muted, right=True)
         canvas.addLiteral("EMC")
-        self.y -= 48
+        self.y -= HEADER_BASELINE_TO_TITLE
 
     def paragraph(self, text):
         if text.startswith("#"):
             main = text.startswith("# ")
             heading = text.split(" ", 1)[1]
-            size = 29 if main else 18
+            size = TITLE_SIZE if main else SECTION_SIZE
             if pdfmetrics.stringWidth(heading, STRONG, size) > RIGHT - MARGIN:
                 raise ValueError(heading)
             self.begin("H1" if main else "H2")
-            block = 36 if main else 24
+            block = TITLE_LEADING if main else SECTION_LEADING
             self.y -= 0 if main else SECTION_BEFORE
             self.label(heading, MARGIN, size, self.accent, STRONG, block=block)
             self.y -= block

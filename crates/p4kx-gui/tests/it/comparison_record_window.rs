@@ -12,7 +12,7 @@ use std::path::Path;
 
 use egui::accesskit::Role;
 use egui_kittest::Harness;
-use egui_kittest::kittest::{NodeT, Queryable};
+use egui_kittest::kittest::Queryable;
 use p4kx_gui::{
     ComparisonList, ComparisonSide, ComparisonStatus, ComparisonView, Language, Model,
     RecordChangeView, RecordDetailStatus, WorkTab, ui,
@@ -298,6 +298,8 @@ fn the_records_tab_is_missing_without_the_record_level() -> TestResult {
 
 #[test]
 fn a_narrow_record_comparison_waits_for_a_selection_before_offering_details() -> TestResult {
+    use egui_kittest::kittest::NodeT;
+
     let (_dir, old, new) = pair()?;
     let mut harness = records_shown(
         (&old, &new),

@@ -111,6 +111,7 @@ fn logo_mark(ui: &mut Ui) {
     );
 }
 
+#[must_use]
 pub(crate) fn mark(ui: &Ui) -> SizedTexture {
     let context = ui.ctx();
     let pixels = (BRAND_MARK * context.pixels_per_point()).round().max(1.0);

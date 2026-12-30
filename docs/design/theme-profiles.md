@@ -151,7 +151,9 @@ und britisch-englischen Beschriftungen.
 
 Im Flieder-Profil stehen die Produktmarke und das Menü auf der Kopffläche.
 Die Build-Angabe wechselt bei Platzmangel in die Statusleiste. Die Reiter stehen
-im Kopf, wenn ihre gemessene Breite hineinpasst. In der eigenen Zeile bleibt
+bei komfortabler Dichte im Kopf, wenn ihre gemessene Breite hineinpasst.
+Kompakt und Touch halten mit einer eigenen Reiterzeile den Abstand von acht
+Punkten zwischen Bild- und Wortmarke ein. In der eigenen Zeile bleibt
 der aktive Reiter beim Wechsel sichtbar. Jeder Arbeitsbereich hat ein
 eigenes Tabler-Symbol und einen übersetzten Namen. Bei einer einzelnen
 DataForge-Datei behalten die verfügbaren Reiter ihre Zuordnung.

@@ -14,7 +14,7 @@ use p4kx_gui::theme::window_metrics::{
     SIDEBAR_RAIL_WIDTH, WORK_MIN_HEIGHT, WORK_MIN_WIDTH, WRAPPED_ACTIONS_HEIGHT,
 };
 use p4kx_gui::{Language, Model, WorkTab, ui};
-use p4kx_settings::{Accent, Appearance};
+use p4kx_settings::{Accent, Appearance, ControlDensity};
 
 use super::{MIN, every_size, opened, renderer};
 use crate::entity_picking::TestResult;
@@ -45,8 +45,6 @@ fn the_rail_and_the_work_surface_of_the_smallest_window_have_their_metrics() -> 
 
 #[test]
 fn the_navigation_clears_the_rail_in_each_density() -> TestResult {
-    use p4kx_settings::ControlDensity;
-
     let Some(renderer) = renderer() else {
         return Ok(());
     };
@@ -270,5 +268,55 @@ fn check_icons(harness: &Harness<'_, Model>, language: Language) -> TestResult {
         "full width menu"
     );
 
+    Ok(())
+}
+
+#[test]
+fn the_wide_header_preserves_the_brand_gap_at_every_density() -> TestResult {
+    use p4kx_gui::theme::desktop::BRAND_GAP;
+
+    let Some(renderer) = renderer() else {
+        return Ok(());
+    };
+    let (_dir, mut harness) = opened(
+        WorkTab::Archive,
+        Language::German,
+        [2560.0, 1080.0],
+        renderer,
+    )?;
+    for density in [
+        ControlDensity::Comfortable,
+        ControlDensity::Compact,
+        ControlDensity::Touch,
+    ] {
+        if density == ControlDensity::Touch {
+            crate::waiting::start_touch(&harness);
+        }
+        harness.state_mut().set_appearance(Appearance {
+            density,
+            ..Appearance::default()
+        });
+        harness.run_steps(4);
+        let name = harness.get_by_role_and_label(Role::Label, "P4KX").rect();
+        let textures = harness.ctx.tex_manager();
+        let manager = textures.read();
+        let mark = harness
+            .output()
+            .shapes
+            .iter()
+            .find(|clip| {
+                manager
+                    .meta(clip.shape.texture_id())
+                    .is_some_and(|meta| meta.name == "logo-mark")
+            })
+            .ok_or("missing product mark")?
+            .shape
+            .visual_bounding_rect();
+        let gap = name.left() - mark.right();
+        assert!(
+            (gap - BRAND_GAP).abs() < 0.5,
+            "{density:?} gap {gap} between {mark:?} and {name:?}"
+        );
+    }
     Ok(())
 }

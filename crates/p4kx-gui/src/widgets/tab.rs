@@ -6,6 +6,7 @@ use flieder_egui::icons::Icon;
 use flieder_egui::navigation::{Bar, Event, Item};
 
 /// Localised navigation shared by measurement and the selected presentation.
+#[must_use]
 pub(crate) struct Tabs<'a, K> {
     pub(crate) id: Id,
     pub(crate) name: String,

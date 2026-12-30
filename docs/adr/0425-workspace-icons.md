@@ -11,7 +11,8 @@ P4KX product mark. Include the icon licence in the generated notices.
 
 Measure the menu titles, tabs and page heading in the active style. Keep
 the [compact insets](0423-workspace-navigation-clearance.md) in the separate
-navigation row. Keep the wide header available to the brand palette.
+navigation row. Use the wide Flieder header when its item spacing
+respects the eight-point gap between the mark and wordmark.
 Disable the detail command without a selection. Use the shared return
 action to restore focus and scroll position when the opener is still present.
 

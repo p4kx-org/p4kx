@@ -4,7 +4,7 @@
 use super::{State, TestResult, compared, pair};
 use crate::waiting::RunQuiet;
 use egui_kittest::Harness;
-use egui_kittest::kittest::{NodeT, Queryable};
+use egui_kittest::kittest::Queryable;
 use p4kx_gui::{Language, ui};
 use p4kx_settings::{Accent, Appearance};
 
@@ -28,6 +28,8 @@ fn the_smallest_comparison_reaches_a_change_and_returns_after_expanding_director
 }
 
 fn round_trip(harness: &mut Harness<'_, State>, language: Language) -> TestResult {
+    use egui_kittest::kittest::NodeT;
+
     let (directories, change, back, details) = match language {
         Language::German => (
             "Nach Verzeichnis (2)",
