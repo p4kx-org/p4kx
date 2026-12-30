@@ -29,14 +29,44 @@ const SIDES: [(ComparisonSide, ComparisonText); 2] = [
     (ComparisonSide::New, ComparisonText::NewArchive),
 ];
 
+const HEADER: &str = "comparison-header-height";
+pub(super) const TOOLBAR: &str = "comparison-toolbar-height";
+
+pub(super) fn minimum_height(ui: &Ui, model: &Model) -> f32 {
+    let Some(view) = model.comparison().view() else {
+        return 0.0;
+    };
+    let measured = |key| {
+        ui.data(|d| d.get_temp::<f32>(egui::Id::unique(key)))
+            .unwrap_or_default()
+    };
+    let panel = frames::panel().total_margin().sum().y;
+    let rows = crate::theme::desktop::row_height() * 2.0;
+    let list = measured(TOOLBAR) + rows;
+    let result = if comparison_lists::schema_shown(view) {
+        PREVIEW_MIN_HEIGHT
+    } else if details::narrow(ui) {
+        list.max(PREVIEW_MIN_HEIGHT) + details::action_height(ui)
+    } else if selection(model).is_some() {
+        list + PREVIEW_MIN_HEIGHT + panel + f32::from(panes::GAP_ABOVE.top)
+    } else {
+        list
+    };
+    frames::inset().total_margin().sum().y + measured(HEADER) + panel + result
+}
+
 /// Shows the Comparison tab: the pickers and levels, the progress, and the result.
-pub(super) fn show(ui: &mut Ui, model: &mut Model, requests: &mut Requests) {
+pub(super) fn show(ui: &mut Ui, model: &mut Model, requests: &mut Requests, pinned: bool) {
+    let top = ui.cursor().top();
     frames::panel()
         .inner_margin(Margin::same(px(TOOLBAR_PADDING)))
         .show(ui, |ui| setup(ui, model, requests));
     if model.comparison().view().is_some() {
         comparison_summary::show(ui, model);
-        comparison_lists::tabs(ui, model);
+        if !pinned {
+            comparison_lists::tabs(ui, model);
+        }
+        panes::remember_height(ui, HEADER, top);
         let Some(view) = model.comparison().view() else {
             return;
         };

@@ -133,7 +133,7 @@ class Page:
         self.begin("P")
         guide = "Kurzanleitung" if german else "Quick guide"
         folio = "Seite 1 / 2" if german else "Page 2 / 2"
-        self.label(f"P4KX 0.5.10 · {guide} · Rev. 1", MARGIN + 116, 10, self.muted)
+        self.label(f"P4KX · {guide} · Rev. 1", MARGIN + 116, 10, self.muted)
         self.label(folio, RIGHT, 10, self.muted, right=True)
         self.canvas.addLiteral("EMC")
         self.canvas.showPage()

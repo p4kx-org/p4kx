@@ -108,7 +108,7 @@ pub(super) fn minimum_height(ui: &Ui, model: &Model) -> f32 {
         minimum
     };
     let content = if details::narrow(ui) {
-        list_height(ui).max(room) + ink::target(BUTTON_HEIGHT) + ui.spacing().item_spacing.y
+        list_height(ui).max(room) + details::action_height(ui)
     } else {
         list_height(ui) + panes::handle(ui) + room
     };

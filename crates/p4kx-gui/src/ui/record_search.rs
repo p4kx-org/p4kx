@@ -43,6 +43,7 @@ pub(super) fn show(ui: &mut Ui, model: &mut Model) {
     let picked = body(ui, model.texts(), browser, tree, &laid);
     let ctx = ui.ctx().clone();
     if picked.is_some() {
+        model.request_details();
         model.set_preview_tab(PreviewTab::Record);
     }
     let Some(browser) = model.browser_mut() else {

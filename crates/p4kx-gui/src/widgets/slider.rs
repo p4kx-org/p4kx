@@ -3,7 +3,7 @@
 
 use egui::emath::Numeric;
 use egui::{Id, Ui};
-use flieder_egui::inputs::{Change, InvalidScale, Scale, Slider};
+use flieder_egui::inputs::{Change, Scale, Slider};
 
 /// Product shortcuts in seconds or fractions of full volume.
 #[derive(Clone, Copy)]
@@ -13,8 +13,10 @@ pub(crate) struct Steps {
 }
 
 impl Steps {
-    pub(crate) fn scale(self) -> Result<Scale, InvalidScale> {
+    pub(crate) fn scale(self) -> Option<Scale> {
         Scale::try_with_steps(0.0..=1.0, 0.001, f64::from(self.step), f64::from(self.page))
+            .map_err(|error| log::error!("Invalid playback increments: {error:?}"))
+            .ok()
     }
 }
 
@@ -33,8 +35,7 @@ pub(crate) fn seek(
     steps: Steps,
     format: impl FnOnce(f64) -> String,
 ) -> Seek {
-    let Ok(scale) = steps.scale() else {
-        log::error!("Invalid playback increments");
+    let Some(scale) = steps.scale() else {
         return Seek::default();
     };
     let track = Slider::new(id, label, scale)

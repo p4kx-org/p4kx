@@ -118,6 +118,7 @@ fn list(ui: &mut Ui, model: &mut Model) {
         .inner;
     if let Some(position) = picked {
         model.sounds_mut().select(position);
+        model.request_details();
     }
 }
 

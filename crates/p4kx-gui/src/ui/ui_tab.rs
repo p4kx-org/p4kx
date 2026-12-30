@@ -116,6 +116,9 @@ fn workspace(ui: &mut Ui, model: &mut Model, mode: UiMode) {
             |ui, model, pane| match pane {
                 Pane::List => {
                     let picked = draw(ui, model);
+                    if picked.is_some() {
+                        model.request_details();
+                    }
                     select(ui, model, picked);
                 }
                 Pane::Inspector => picture(ui, model, mode),

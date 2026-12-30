@@ -3,8 +3,9 @@
 Start with [the working rules](../AGENTS.md) and [contribution guide](../CONTRIBUTING.md).
 Use [the domain vocabulary](../CONTEXT.md), [ADRs](adr/) and the
 [design specification](design/desktop-spec.md). [ADR-0421](adr/0421-desktop-profiles-and-shared-components.md)
-defines the component boundary. [ADR-0422](adr/0422-flieder-dark-and-krt.md) defines the default,
-the KRT profile and how the window honours system preferences.
+defines the component boundary. [ADR-0422](adr/0422-flieder-dark-and-krt.md) defines the KRT profile.
+Under [ADR-0424](adr/0424-flieder-workspaces.md) new and reset profiles follow the system
+theme with Dark as the fallback. Preserve explicit saved choices.
 
 ## Local checks
 

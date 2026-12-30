@@ -298,15 +298,44 @@ fn the_sounds_tab_stripes_its_rows_in_the_table_stripe() -> TestResult {
         harness.run_steps(3);
         harness.state_mut().set_appearance(krt());
         harness.run_steps(3);
+        let variants = if language == Language::German {
+            "Sounds des Triggers"
+        } else {
+            "Sounds of the trigger"
+        };
         harness
-            .get_by_role_and_label(Role::ColumnHeader, "Soundbank")
-            .scroll_to_me();
+            .get_by_role_and_label(Role::ScrollView, variants)
+            .focus();
         harness.run_quiet();
+        let column = |h: &Harness<'_, Model>| {
+            h.get_by_role_and_label(Role::ColumnHeader, "Soundbank")
+                .rect()
+        };
+        let start = column(&harness);
+        for _ in 0..32 {
+            if column(&harness).right() <= SIZE[0] {
+                break;
+            }
+            harness.key_press(egui::Key::ArrowRight);
+            harness.run_steps(2);
+        }
+        let end = column(&harness);
+        assert!(
+            end.right() <= SIZE[0] && end.left() < start.left(),
+            "last column reachable"
+        );
+        assert!((end.top() - start.top()).abs() < 1.0, "rows stay in place");
         let picture = picture(&mut harness, &format!("sounds-{suffix}.png"))?;
         let head = harness
             .get_by_role_and_label(Role::ColumnHeader, "Soundbank")
             .rect();
         assert_striped(&picture, head, &format!("sounds {suffix}"));
+        harness.key_press(egui::Key::ArrowLeft);
+        harness.run_steps(2);
+        assert!(
+            column(&harness).left() > end.left(),
+            "scroll back to the left"
+        );
     }
     Ok(())
 }

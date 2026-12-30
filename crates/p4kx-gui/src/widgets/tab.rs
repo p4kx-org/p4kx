@@ -4,30 +4,40 @@
 use egui::{AsIdSalt, Id, Ui};
 use flieder_egui::navigation::{Bar, Event, Item};
 
-#[derive(Clone, Copy)]
-pub(crate) enum Placement {
-    Workspace,
-    Panel,
+/// Localised navigation shared by measurement and the selected presentation.
+pub(crate) struct Tabs<'a, K> {
+    id: Id,
+    pub(crate) name: String,
+    items: Vec<Item<'a, K>>,
 }
 
-/// Preserves the product key independently of label translations and visible order.
-pub(crate) fn tabs<K: Copy + Eq + AsIdSalt>(
-    ui: &mut Ui,
-    id: Id,
-    placement: Placement,
-    name: &str,
-    current: K,
-    labels: &[(K, String)],
-) -> Option<K> {
-    let tabs: Vec<_> = labels
-        .iter()
-        .map(|(key, label)| Item::tab(*key, label))
-        .collect();
-    let bar = Bar::new(id, name, &tabs);
-    let event = match placement {
-        Placement::Workspace => bar.tabs(ui, current),
-        Placement::Panel => bar.panel_tabs(ui, current),
-    };
+impl<'a, K: Copy + Eq + AsIdSalt> Tabs<'a, K> {
+    pub(crate) fn new(id: Id, name: String, labels: &'a [(K, String)]) -> Self {
+        let items = labels
+            .iter()
+            .map(|(key, label)| Item::tab(*key, label))
+            .collect();
+        Self { id, name, items }
+    }
+
+    fn bar(&self) -> Bar<'_, K> {
+        Bar::new(self.id, &self.name, &self.items)
+    }
+
+    pub(crate) fn width(&self, ui: &Ui, current: K) -> f32 {
+        self.bar().tabs_width(ui, current)
+    }
+
+    pub(crate) fn workspace(&self, ui: &mut Ui, current: K) -> Option<K> {
+        selection(self.bar().tabs(ui, current))
+    }
+
+    pub(crate) fn panel(&self, ui: &mut Ui, current: K) -> Option<K> {
+        selection(self.bar().panel_tabs(ui, current))
+    }
+}
+
+fn selection<K>(event: Option<Event<K>>) -> Option<K> {
     match event {
         Some(Event::Select(key)) => Some(key),
         _ => None,
@@ -58,14 +68,12 @@ mod tests {
                         ..Default::default()
                     };
                     theme::paint(ui, profile, theme::Platform::default(), |ui, _| {
-                        super::tabs(
-                            ui,
+                        let tabs = super::Tabs::new(
                             ui.make_persistent_id("areas"),
-                            super::Placement::Workspace,
-                            "Bereiche",
-                            labels.len() - 1,
+                            "Bereiche".into(),
                             &labels,
                         );
+                        tabs.workspace(ui, labels.len() - 1);
                     });
                 },
                 Design::Flieder,

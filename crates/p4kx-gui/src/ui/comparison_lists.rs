@@ -4,11 +4,28 @@
 use egui::Ui;
 
 use super::record_list::{self, RecordAction};
-use crate::widgets::tab;
+use crate::widgets::{frames, tab};
 use crate::{
     ComparisonList, ComparisonText, ComparisonView, Model, RecordChangeView, SchemaText,
     SchemaView, Text, format,
 };
+
+/// Keeps the result switcher accessible while the narrow workspace scrolls.
+pub(super) fn pin(ui: &mut Ui, model: &mut Model) -> bool {
+    if !super::details::narrow(ui)
+        || model
+            .comparison()
+            .view()
+            .and_then(ComparisonView::records)
+            .is_none()
+    {
+        return false;
+    }
+    let mut inset = frames::inset();
+    inset.inner_margin.bottom = 0;
+    inset.show(ui, |ui| tabs(ui, model));
+    true
+}
 
 /// The optional schema and the visible counts belong to the current Comparison.
 pub(super) fn tabs(ui: &mut Ui, model: &mut Model) {
@@ -55,7 +72,7 @@ pub(super) fn tabs(ui: &mut Ui, model: &mut Model) {
     }
     let id = ui.make_persistent_id("comparison-lists");
     let title = texts.get(ComparisonText::TabComparison);
-    if let Some(list) = tab::tabs(ui, id, tab::Placement::Panel, &title, view.list(), &labels)
+    if let Some(list) = tab::Tabs::new(id, title, &labels).panel(ui, view.list())
         && let Some(view) = model.comparison_mut().view_mut()
     {
         view.show_list(list);
@@ -97,7 +114,10 @@ pub(super) fn records(ui: &mut Ui, model: &mut Model) {
     };
     match action {
         Some(RecordAction::Sort(column)) => records.sort_by(column),
-        Some(RecordAction::Select(id)) => records.select(id),
+        Some(RecordAction::Select(id)) => {
+            records.select(id);
+            model.request_details();
+        }
         None => {}
     }
 }

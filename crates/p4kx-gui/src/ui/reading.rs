@@ -202,8 +202,10 @@ fn visible_rows(height: f32, stride: f32) -> usize {
 
 #[cfg(test)]
 mod tests {
-    use egui::{Id, Key, accesskit::Role};
-    use egui_kittest::{Harness, kittest::Queryable};
+    use egui::accesskit::Role;
+    use egui::{Id, Key};
+    use egui_kittest::Harness;
+    use egui_kittest::kittest::Queryable;
     use flieder_egui::reading::Lines;
 
     use super::{Columns, Page, Row};
@@ -223,7 +225,8 @@ mod tests {
             );
         });
         let lines = Lines::new(id, 1).paired();
-        for (index, label) in labels.into_iter().enumerate() {
+        let columns = labels.into_iter().enumerate();
+        for (index, label) in columns {
             host.get_by_role_and_label(Role::ScrollView, label).focus();
             host.run_steps(2);
             host.key_press(Key::ArrowRight);

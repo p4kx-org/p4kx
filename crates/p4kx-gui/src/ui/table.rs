@@ -182,6 +182,7 @@ fn remember_hovered(ui: &Ui, id: egui::Id, row: Option<usize>) {
 fn apply(ui: &Ui, model: &mut Model, action: &Action) {
     let ctx = ui.ctx().clone();
     if let Action::Preview(id) = action {
+        model.request_details();
         super::preview::select(model, *id);
     }
     if let Some(browser) = model.browser_mut() {

@@ -1,4 +1,4 @@
-# P4KX 0.5.10 · Kurzanleitung / Quick guide
+# P4KX · Kurzanleitung / Quick guide · Rev. 1
 
 [Deutsch](de-DE.md) · [British English](en-GB.md)
 

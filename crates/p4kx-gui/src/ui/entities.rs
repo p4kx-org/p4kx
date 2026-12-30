@@ -39,6 +39,11 @@ pub(super) fn minimum_height(ui: &Ui, model: &Model) -> f32 {
     toolbar
         + frames::inset().total_margin().sum().y
         + frames::panel().total_margin().sum().y
+        + if route::narrow(ui) {
+            route::action_height(ui)
+        } else {
+            0.0
+        }
         + panes::handle(ui)
         + ASSEMBLY_PANEL_MIN_HEIGHT
         + entity_loadout::minimum_height(ui)
@@ -221,6 +226,7 @@ fn entities(left: &mut Ui, model: &mut Model) {
     match picked {
         Some(entity_list::Action::Select(position)) => {
             let ctx = left.ctx().clone();
+            model.request_details();
             model.select_entity(position, move || ctx.request_repaint());
         }
         Some(entity_list::Action::Toggle(position)) => {

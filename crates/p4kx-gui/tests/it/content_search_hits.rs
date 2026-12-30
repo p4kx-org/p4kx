@@ -133,3 +133,40 @@ fn the_preview_scrolled_to_a_hit_renders_at_both_sizes_in_both_languages() -> Te
     }
     Ok(())
 }
+
+#[test]
+fn the_next_hit_in_the_same_entry_reopens_the_narrow_preview() -> TestResult {
+    use crate::waiting::RunQuiet;
+
+    let (_dir, mut harness) = searched(Language::BritishEnglish, "row 30")?;
+    let search = harness.state_mut().content_search_mut();
+    search.show(Source::Entries);
+    let entries = search.result().ok_or("no results")?.entries();
+    let hits: Vec<_> = entries
+        .iter()
+        .enumerate()
+        .filter(|(_, hit)| hit.path.ends_with("long.xml"))
+        .take(2)
+        .map(|(index, _)| index)
+        .collect();
+    assert_eq!(hits.len(), 2, "two hits in one Entry");
+    harness.set_size(egui::vec2(640.0, 400.0));
+    for hit in hits {
+        harness.state_mut().open_hit(hit, || {});
+        wait_until(&mut harness, preview_ready)?;
+        harness.run_quiet();
+        assert!(
+            ui::regions(&harness.ctx).preview.is_some(),
+            "hit {hit} opens a preview"
+        );
+        harness.get_by_label("Back to list").click();
+        harness.run_quiet();
+        assert!(
+            ui::regions(&harness.ctx).list.is_some(),
+            "back to list after hit {hit}"
+        );
+        harness.state_mut().set_work_tab(WorkTab::Search);
+        harness.run_quiet();
+    }
+    Ok(())
+}

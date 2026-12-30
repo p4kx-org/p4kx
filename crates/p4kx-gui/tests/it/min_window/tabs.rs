@@ -53,13 +53,7 @@ fn the_navigation_clears_the_rail_in_each_density() -> TestResult {
         ControlDensity::Touch,
     ] {
         if density == ControlDensity::Touch {
-            harness.event(egui::Event::Touch {
-                device_id: egui::TouchDeviceId(1),
-                id: egui::TouchId(1),
-                phase: egui::TouchPhase::Start,
-                pos: egui::pos2(1.0, 1.0),
-                force: None,
-            });
+            crate::waiting::start_touch(&harness);
         }
         for accent in [Accent::Flieder, Accent::Krt] {
             harness.state_mut().set_appearance(Appearance {

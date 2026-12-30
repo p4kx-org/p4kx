@@ -153,9 +153,14 @@ fn the_narrow_touch_report_can_scroll_to_the_first_omission() -> TestResult {
         density: ControlDensity::Touch,
         ..Appearance::default()
     });
+    crate::waiting::start_touch(harness);
     harness.set_size(egui::vec2(640.0, 1000.0));
     harness.state_mut().ui_mut().set_detail(UiDetail::Report);
     harness.run_steps(5);
+    assert!(
+        harness.get_by_label("Zurück zur Liste").rect().height() >= 48.0,
+        "touch return target"
+    );
     let label = "Unlesbare Bitmap";
     harness.get_by_label(label).scroll_to_me();
     harness.run_steps(12);

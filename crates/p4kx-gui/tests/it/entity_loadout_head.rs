@@ -57,8 +57,13 @@ fn the_small_touch_window_can_scroll_to_a_loadout_port() -> TestResult {
         density: ControlDensity::Touch,
         ..Appearance::default()
     });
+    crate::waiting::start_touch(&harness);
     harness.set_size(vec2(640.0, 400.0));
     harness.run_steps(5);
+    assert!(
+        harness.get_by_label("Zurück zur Liste").rect().height() >= 48.0,
+        "touch return target"
+    );
     let include = "hardpoint_weapon_nose einbeziehen";
     let regions = p4kx_gui::ui::regions(&harness.ctx);
     let work = regions.work.ok_or("missing work surface")?;
@@ -68,17 +73,16 @@ fn the_small_touch_window_can_scroll_to_a_loadout_port() -> TestResult {
         "{room:?} {:?}",
         harness.get_by_label(include).rect()
     );
-    harness.hover_at(work.left_center() + vec2(4.0, 0.0));
-    harness.event(egui::Event::MouseWheel {
-        unit: egui::MouseWheelUnit::Point,
-        delta: vec2(0.0, -room.height()),
-        phase: egui::TouchPhase::Move,
-        modifiers: egui::Modifiers::NONE,
-        source: egui::MouseWheelSource::Wheel,
-    });
-    harness.run_steps(18);
+    crate::waiting::scroll_workspace_to_end(&mut harness, work, room);
     let control = harness.get_by_label(include).rect();
     assert!(work.contains_rect(control), "{control:?} in {work:?}");
+    let relay = harness.get_by_label("hardpoint_relay einbeziehen").rect();
+    let stride = (relay.top() - control.top()).abs();
+    let first = relay.top().min(control.top());
+    assert!(
+        stride >= 48.0 && 2.0f32.mul_add(stride, first) + control.height() <= work.bottom(),
+        "three port rows must fit at touch density: {control:?}, {relay:?}, {work:?}"
+    );
     let actions: Vec<_> = harness
         .query_all_by_role(Role::Button)
         .map(|button| button.rect())
@@ -106,13 +110,7 @@ fn the_entity_list_preview_and_loadout_share_one_outline() -> TestResult {
     harness.set_pixels_per_point(scale);
     harness.run_steps(2);
     harness.set_size(vec2(WIDE, 900.0));
-    harness.event(egui::Event::Touch {
-        device_id: egui::TouchDeviceId(1),
-        id: egui::TouchId(1),
-        phase: egui::TouchPhase::Start,
-        pos: Pos2::ZERO,
-        force: None,
-    });
+    crate::waiting::start_touch(&harness);
     for (mode, accent) in [
         (DisplayMode::Dark, Accent::Flieder),
         (DisplayMode::Light, Accent::Flieder),

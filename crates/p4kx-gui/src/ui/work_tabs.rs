@@ -4,14 +4,14 @@
 use crate::theme::desktop::{TAB_BAR_PADDING_LEFT, WORK_TABS_TOP};
 use crate::theme::ink;
 use crate::theme::window_metrics::{BROWSE_LIST_MIN_HEIGHT, WORK_MIN_HEIGHT};
-use crate::widgets::{frames, tab};
+use crate::widgets::frames;
+use crate::widgets::tab::Tabs;
 use crate::{
     CharacterText, ComparisonText, ContentSearchText, EntityText, LocalizationText, Model,
     QueryText, SoundsText, TagsText, Text, UiText, WorkTab,
 };
-use egui::{Frame, Id, Margin, Ui};
+use egui::{Frame, Margin, Ui};
 use flieder_egui::design::{Viewport, metrics};
-use flieder_egui::navigation::{Bar, Event, Item};
 use flieder_egui::workspace;
 
 const WORK_TABS: [(WorkTab, Text); 10] = [
@@ -36,7 +36,7 @@ const WORK_TABS: [(WorkTab, Text); 10] = [
     (WorkTab::Ui, Text::Ui(UiText::Tab)),
 ];
 
-fn labels(model: &Model) -> Vec<(WorkTab, String)> {
+pub(super) fn labels(model: &Model) -> Vec<(WorkTab, String)> {
     let file = model.is_dataforge_file();
     WORK_TABS
         .into_iter()
@@ -45,7 +45,7 @@ fn labels(model: &Model) -> Vec<(WorkTab, String)> {
         .collect()
 }
 
-pub(super) fn header(ui: &mut Ui, model: &mut Model) {
+pub(super) fn header(ui: &mut Ui, model: &mut Model, tabs: &Tabs<'_, WorkTab>) {
     if !ink::branded() || ui.available_width() <= 0.0 {
         return;
     }
@@ -74,7 +74,7 @@ pub(super) fn header(ui: &mut Ui, model: &mut Model) {
         Viewport::from_width(width),
         Viewport::Expanded | Viewport::Large | Viewport::Wide
     ) {
-        inline(ui, model, width);
+        inline(ui, model, width, tabs);
     }
     if let Some(text) = build {
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -84,33 +84,24 @@ pub(super) fn header(ui: &mut Ui, model: &mut Model) {
     }
 }
 
-fn inline(ui: &mut Ui, model: &mut Model, width: f32) {
-    let labels = labels(model);
-    let tabs: Vec<_> = labels
-        .iter()
-        .map(|(key, label)| Item::tab(*key, label))
-        .collect();
-    let name = model.texts().get(Text::Workspace);
-    let bar = Bar::new(Id::unique("work-tabs"), &name, &tabs);
+fn inline(ui: &mut Ui, model: &mut Model, width: f32, tabs: &Tabs<'_, WorkTab>) {
     let selected = model.work_tab();
-    let needed = bar.tabs_width(ui, selected);
+    let needed = tabs.width(ui, selected);
     if needed <= width {
         let row = ui.allocate_ui(egui::vec2(needed, ui.available_height()), |ui| {
-            bar.tabs(ui, selected)
+            tabs.workspace(ui, selected)
         });
         super::regions::record(ui.ctx(), |regions| regions.tabs = Some(row.response.rect));
-        if let Some(Event::Select(tab)) = row.inner {
+        if let Some(tab) = row.inner {
             model.set_work_tab(tab);
         }
     }
 }
 
-pub(super) fn show(ui: &mut Ui, model: &mut Model, name: &str) {
+pub(super) fn show(ui: &mut Ui, model: &mut Model, tabs: &Tabs<'_, WorkTab>) {
     if super::regions(ui.ctx()).tabs.is_some() {
         return;
     }
-    let labels = labels(model);
-    let id = Id::unique("work-tabs");
     let mut bar = Frame::NONE
         .inner_margin(Margin {
             left: frames::px(TAB_BAR_PADDING_LEFT),
@@ -122,14 +113,7 @@ pub(super) fn show(ui: &mut Ui, model: &mut Model, name: &str) {
     if ink::branded() {
         bar.content_ui.spacing_mut().scroll = egui::style::ScrollStyle::thin();
     }
-    let selected = tab::tabs(
-        &mut bar.content_ui,
-        id,
-        tab::Placement::Workspace,
-        name,
-        model.work_tab(),
-        &labels,
-    );
+    let selected = tabs.workspace(&mut bar.content_ui, model.work_tab());
     // The workspace frame provides the gap below the navigation.
     let gap = std::mem::take(&mut ui.spacing_mut().item_spacing.y);
     let bounds = bar.end(ui).rect;

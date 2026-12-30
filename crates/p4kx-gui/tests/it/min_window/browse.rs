@@ -99,7 +99,13 @@ fn check_return(harness: &mut Harness<'_, Model>, language: p4kx_gui::Language) 
     let browser = harness.state().browser().ok_or("Archive")?;
     assert_eq!(browser.selected_entry(), Some(before), "retain selection");
     assert_eq!(browser.search_text(), "gun.cgf", "retain search");
-    harness.get_by_role_and_label(Role::Button, details).click();
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Button, details)
+            .is_some(),
+        "open the retained selection"
+    );
+    crate::waiting::click_entry(harness, "gun.cgf");
     harness.run_quiet();
     assert!(
         ui::regions(&harness.ctx).preview.is_some(),
