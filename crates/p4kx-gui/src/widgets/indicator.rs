@@ -3,6 +3,7 @@
 
 use std::f32::consts::TAU;
 
+use egui::load::SizedTexture;
 use egui::{
     Color32, Id, Rect, Sense, Stroke, TextureHandle, TextureOptions, Ui, UiBuilder, pos2, vec2,
 };
@@ -101,6 +102,17 @@ fn logo_mark(ui: &mut Ui) {
     if !ui.is_rect_visible(rect) {
         return;
     }
+    let texture = mark(ui);
+    ui.painter().image(
+        texture.id,
+        rect,
+        Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
+        Color32::WHITE,
+    );
+}
+
+#[must_use]
+pub(crate) fn mark(ui: &Ui) -> SizedTexture {
     let context = ui.ctx();
     let pixels = (BRAND_MARK * context.pixels_per_point()).round().max(1.0);
     #[expect(
@@ -127,12 +139,7 @@ fn logo_mark(ui: &mut Ui) {
             context.data_mut(|data| data.insert_temp(id, texture.clone()));
             texture
         });
-    ui.painter().image(
-        texture.id(),
-        rect,
-        Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
-        Color32::WHITE,
-    );
+    SizedTexture::new(texture.id(), vec2(BRAND_MARK, BRAND_MARK))
 }
 
 /// Paints a warning triangle of `size` with its top-left at `rect.min`.

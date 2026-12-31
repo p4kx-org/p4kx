@@ -2,15 +2,11 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use egui::{Id, Ui};
-use flieder_egui::design::{Message, Viewport};
+use flieder_egui::design::Message;
 use flieder_egui::navigation::{Bar, Event, Item, MenuSpace};
 
 use super::{Dialog, Requests, shortcuts};
 use crate::texts::language_name;
-use crate::theme::desktop::{BRAND_PADDING_RIGHT, HEADER_HEIGHT};
-use crate::theme::ink;
-use crate::theme::tokens::TOUCH_TARGET;
-use crate::widgets::indicator::brand;
 use crate::{
     AboutText, ArchiveKeyText, AssemblyExportText, BasetoolText, CatalogText, ExtractionScope,
     ExtractionText, FolderConversionText, KeyReason, Language, Model, ModelExportText,
@@ -51,14 +47,6 @@ enum Command {
     Unavailable,
 }
 
-pub(super) fn height(ui: &Ui) -> f32 {
-    let mut height = HEADER_HEIGHT + (ink::target(TOUCH_TARGET) - TOUCH_TARGET);
-    if Viewport::from_width(ui.ctx().content_rect().width()) == Viewport::Compact {
-        height += ui.spacing().scroll.allocated_width();
-    }
-    height
-}
-
 pub(super) fn show(
     ui: &mut Ui,
     model: &mut Model,
@@ -67,12 +55,9 @@ pub(super) fn show(
 ) {
     let title = model.texts().get(Text::AppTitle);
     let id = ui.make_persistent_id("application-menu");
-    let header = ui.horizontal_centered(|ui| {
-        brand(ui, &title);
-        ui.add_space(BRAND_PADDING_RIGHT);
-        let command = draw(ui, id, &title, model);
-        super::work_tabs::header(ui, model, tabs);
-        command
+    let headings = headings(model.texts());
+    let header = super::header::show(ui, model, &title, &headings, tabs, |ui, model| {
+        draw(ui, id, &title, model, &headings)
     });
     let focus = id.with("opener");
     let action = header.inner;
@@ -104,7 +89,13 @@ fn headings(texts: &Texts) -> [String; 5] {
     .map(|key| texts.get(key))
 }
 
-fn draw(ui: &mut Ui, id: Id, title: &str, model: &Model) -> Option<Command> {
+fn draw(
+    ui: &mut Ui,
+    id: Id,
+    title: &str,
+    model: &Model,
+    headings: &[String; 5],
+) -> Option<Command> {
     let texts = model.texts();
     let paths: Vec<_> = model
         .recent()
@@ -138,7 +129,6 @@ fn draw(ui: &mut Ui, id: Id, title: &str, model: &Model) -> Option<Command> {
         Item::command(Command::Licence, &licence),
         Item::check(Command::Update, &update, model.update_check()).group_start(),
     ];
-    let headings = headings(texts);
     let record = Item::submenu(Command::RecordTexts, &headings[2], &records);
     let items = [
         Item::submenu(Command::Archive, &headings[0], &archive),

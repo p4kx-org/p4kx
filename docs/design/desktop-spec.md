@@ -5,6 +5,9 @@ legen die Farbrollen und Eingabegrößen für Flieder fest. Die folgenden Farbwe
 Effekte und Maße beschreiben das wählbare **KRT**-Profil bei komfortabler
 Dichte. Für die gemeinsame Segmentauswahl, Suchfelder und Zeilen gelten die
 [Größen je Anzeigedichte](theme-profiles.md#vertrag-zwischen-flieder-ui-und-p4kx).
+Die [Arbeitsbereichssymbole](flieder-integration.md#arbeitsbereiche) ergänzen
+in allen Profilen die übersetzten Beschriftungen. Beim Filtern der Reiter
+bleibt das Symbol an den jeweiligen Arbeitsbereich gebunden.
 Fachliche Inhalte und Bedienabläufe gelten für alle Profile. Neue und geänderte
 UI-Bausteine werden gemäß [Integrationsvertrag](theme-profiles.md#vertrag-zwischen-flieder-ui-und-p4kx)
 zuerst in Flieder UI implementiert und geprüft, auch wenn nur P4KX sie verwendet.

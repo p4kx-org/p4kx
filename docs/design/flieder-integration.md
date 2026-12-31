@@ -1,10 +1,33 @@
 # Flieder UI im P4KX-Fenster
 
-P4KX bindet `flieder-egui =0.9.0` mit `fluent` und `noto-sans` ein.
+P4KX bindet `flieder-egui =0.10.0` mit `fluent`, `icons` und `noto-sans` ein.
 Die Bibliothek stellt die Bedienelemente bereit. P4KX liefert Daten,
 Befehle, Texte und die Anbindung an das Betriebssystem. Die Tabelle nennt
 für jeden Prüfpunkt einen konkreten Einsatz im [Fenster](../../crates/p4kx-gui/src/).
 Die Modulnamen beziehen sich auf dieses Verzeichnis.
+
+## Arbeitsbereiche
+
+`ui/work_tabs` ordnet die Rollen über den Schlüssel des Arbeitsbereichs zu.
+`Item::tab` erhält den übersetzten Namen und `Item::icon` das Symbol.
+Bei der Messung und beim Zeichnen wird dieselbe Liste verwendet.
+
+| Schlüssel | Symbol | Schlüssel | Symbol |
+| --- | --- | --- | --- |
+| Archive | Browse | Search | Search |
+| Comparison | Compare | Entities | Object |
+| Query | Query | Sounds | Sound |
+| Localization | Language | Characters | Person |
+| Tags | Tags | Ui | NewWindow |
+
+`ui/header` übergibt der `NavigationHeader`-Komponente die Produktmarke,
+die Build-Angabe und die Breite der Menübefehle einschließlich der Abstände.
+Bei knapper Breite und bei abweichenden Dichteabständen bleiben die
+Produktmenüs im Kopf und die Navigation steht über dem Arbeitsbereich.
+Zwischen Bild- und Wortmarke liegen in allen Dichten acht Punkte.
+`measure_headline` misst den Titel für die aktuelle Schrift und Sprache.
+`ui/details` verwendet `Details::set_inspector_enabled` und die gemeinsamen
+Beschriftungen für Wechsel und Rückkehr. Auswahl und Entwürfe hält P4KX.
 
 ## Bedienelemente
 

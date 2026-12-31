@@ -73,6 +73,7 @@ mod field_rows;
 mod filter_text;
 mod folder_conversion_outcome;
 mod game_running;
+mod header;
 mod hex_view;
 mod image_preview;
 mod indexed;
@@ -166,14 +167,14 @@ use egui::{CentralPanel, Panel, Ui};
 
 use crate::theme::desktop::STATUS_HEIGHT;
 use crate::widgets::frames;
-use crate::widgets::tab::Tabs;
+use work_tabs::Navigation;
 
 pub use dialog::Dialog;
 pub(crate) use output_target::show as output_target;
 pub(crate) use picker_failure::show as picker_failure;
 pub use regions::{Regions, regions};
 
-use crate::{Model, Text, WorkTab};
+use crate::{Model, WorkTab};
 
 /// What the window asks of its host after a frame.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -221,20 +222,8 @@ pub(crate) fn show_with_output_target(
     shortcuts::handle(ui, model);
     record_preview::handle_shortcuts(ui, model);
     let labels = work_tabs::labels(model);
-    let tabs = Tabs::new(
-        egui::Id::unique("work-tabs"),
-        model.texts().get(Text::Workspace),
-        &labels,
-    );
-    let header = Panel::top("menu")
-        .frame(frames::header())
-        .show_separator_line(false)
-        .exact_size(menu::height(ui))
-        .show(ui, |ui| menu::show(ui, model, &mut requests, &tabs));
-    frames::header_rule(ui, header.response.rect);
-    regions::record(ui.ctx(), |regions| {
-        regions.header = Some(header.response.rect);
-    });
+    let navigation = Navigation::new(model, &labels);
+    menu::show(ui, model, &mut requests, &navigation.tabs);
     game_running::show(ui, model);
     channel_discovery::show(ui, model);
     archive_change::show(ui, model);
@@ -250,7 +239,7 @@ pub(crate) fn show_with_output_target(
     sidebar::show(ui, model);
     CentralPanel::default()
         .frame(frames::canvas())
-        .show(ui, |ui| work_surface(ui, model, &mut requests, &tabs));
+        .show(ui, |ui| work_surface(ui, model, &mut requests, &navigation));
     wrapped_actions::settle(ui.ctx());
     status::confirmations(ui, model);
     if !target_open {
@@ -316,8 +305,13 @@ fn poll_background(ui: &Ui, model: &mut Model) {
     model.poll_ui();
 }
 
-fn work_surface(ui: &mut Ui, model: &mut Model, requests: &mut Requests, tabs: &Tabs<'_, WorkTab>) {
-    work_tabs::show(ui, model, tabs);
+fn work_surface(
+    ui: &mut Ui,
+    model: &mut Model,
+    requests: &mut Requests,
+    navigation: &Navigation<'_>,
+) {
+    work_tabs::show(ui, model, &navigation.tabs);
     let minimum = match model.work_tab() {
         WorkTab::Archive if model.browser().is_some() => browse_panels::minimum_height(ui, model),
         WorkTab::Comparison => comparison::minimum_height(ui, model),
@@ -325,10 +319,10 @@ fn work_surface(ui: &mut Ui, model: &mut Model, requests: &mut Requests, tabs: &
         _ => 0.0,
     };
     let panel = ui.make_persistent_id(("work-panel", model.work_tab()));
-    flieder_egui::navigation::tab_panel(ui, panel, &tabs.name, |ui| {
+    flieder_egui::navigation::tab_panel(ui, panel, &navigation.tabs.name, |ui| {
         let pinned = model.work_tab() == WorkTab::Comparison && comparison_lists::pin(ui, model);
         work_scroll::show(ui, model.work_tab(), minimum, |ui| {
-            work_tabs::content(ui, model, minimum, |ui, model| {
+            work_tabs::content(ui, model, navigation, minimum, |ui, model| {
                 work_panels(ui, model, requests, pinned);
             });
         });

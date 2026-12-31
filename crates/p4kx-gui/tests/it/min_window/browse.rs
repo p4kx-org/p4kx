@@ -3,11 +3,15 @@
 
 //! The Browse tab in states that stress its layout, and the sidebar behind its rail.
 
+use std::error::Error;
+
 use egui::accesskit::Role;
+use egui::{Id, Key, Memory};
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 use p4kx_gui::theme::desktop::SIDEBAR_MIN_WIDTH;
 use p4kx_gui::theme::window_metrics::{SIDEBAR_RAIL_WIDTH, WORK_MIN_WIDTH};
+use p4kx_gui::ui::Regions;
 use p4kx_gui::{Model, PreviewTab, WorkTab, ui};
 
 use super::{DEFAULT, LANGUAGES, MID, MIN, entity_entries, opened, problems, renderer, shot};
@@ -15,7 +19,7 @@ use crate::entity_picking::TestResult;
 use crate::tagging::{archive, harness_sized, wait_until};
 use crate::waiting::{RunQuiet, reveal, wait_for_model};
 
-fn with_model_selected(harness: &mut Harness<'_, Model>) -> TestResult {
+fn search_model(harness: &mut Harness<'_, Model>) -> TestResult {
     let browser = harness.state_mut().browser_mut().ok_or("no Archive")?;
     browser.search("gun.cgf", || {});
     wait_for_model(harness, "the search", |model| {
@@ -24,13 +28,21 @@ fn with_model_selected(harness: &mut Harness<'_, Model>) -> TestResult {
             .is_some_and(|browser| !browser.is_searching())
     })?;
     harness.run_quiet();
-    reveal(harness, "gun.cgf");
+    Ok(())
+}
+
+fn open_model(harness: &mut Harness<'_, Model>) -> Result<Id, Box<dyn Error>> {
     harness.get_by_label("gun.cgf").click();
+    harness.step();
+    let clicked = harness
+        .ctx
+        .interaction_snapshot(|snapshot| snapshot.clicked)
+        .ok_or("no clicked Entry cell")?;
     wait_for_model(harness, "the model preview", |model| {
         model.preview_tab() == PreviewTab::Model
     })?;
     harness.run_quiet();
-    Ok(())
+    Ok(clicked)
 }
 
 #[test]
@@ -42,9 +54,15 @@ fn the_model_preview_keeps_the_list_reachable() -> TestResult {
                 return Ok(());
             };
             let (_dir, mut harness) = opened(WorkTab::Archive, language, size, renderer)?;
-            with_model_selected(&mut harness)?;
+            search_model(&mut harness)?;
+            let initial = harness.get_by_label("gun.cgf").rect().center().y;
+            reveal(&mut harness, "gun.cgf");
+            harness.run_quiet();
+            let scrolled = harness.get_by_label("gun.cgf").rect().center().y;
+            let clicked = open_model(&mut harness)?;
             if size == MIN {
-                check_return(&mut harness, language)?;
+                assert!(scrolled < initial, "scroll to the Entry before opening");
+                check_return(&mut harness, language, scrolled, clicked)?;
             } else if size == DEFAULT {
                 let regions = ui::regions(&harness.ctx);
                 assert!(
@@ -61,7 +79,12 @@ fn the_model_preview_keeps_the_list_reachable() -> TestResult {
     Ok(())
 }
 
-fn check_return(harness: &mut Harness<'_, Model>, language: p4kx_gui::Language) -> TestResult {
+fn check_return(
+    harness: &mut Harness<'_, Model>,
+    language: p4kx_gui::Language,
+    scrolled: f32,
+    clicked: Id,
+) -> TestResult {
     let (back, details) = if language == p4kx_gui::Language::German {
         ("Zurück zur Liste", "Details anzeigen")
     } else {
@@ -87,9 +110,8 @@ fn check_return(harness: &mut Harness<'_, Model>, language: p4kx_gui::Language) 
         "visible return action at {:?}",
         button.rect()
     );
-    button.focus();
-    harness.run_steps(1);
-    harness.key_press(egui::Key::Enter);
+    assert!(button.is_focused(), "focus reaches the return action");
+    harness.key_press(Key::Enter);
     harness.run_quiet();
     let regions = ui::regions(&harness.ctx);
     assert!(
@@ -105,11 +127,39 @@ fn check_return(harness: &mut Harness<'_, Model>, language: p4kx_gui::Language) 
             .is_some(),
         "open the retained selection"
     );
-    crate::waiting::click_entry(harness, "gun.cgf");
+    check_entry_focus(harness, &regions, scrolled, clicked)?;
+    harness.key_press(Key::Enter);
     harness.run_quiet();
     assert!(
         ui::regions(&harness.ctx).preview.is_some(),
         "reopen details"
+    );
+    Ok(())
+}
+
+fn check_entry_focus(
+    harness: &Harness<'_, Model>,
+    regions: &Regions,
+    scrolled: f32,
+    clicked: Id,
+) -> TestResult {
+    let opener = harness.get_by_label("gun.cgf");
+    let returned = opener.rect().center().y;
+    assert!(
+        (returned - scrolled).abs() * harness.ctx.pixels_per_point() <= 1.0,
+        "Entry moved from {scrolled} to {returned} on return"
+    );
+    assert_eq!(
+        harness.ctx.memory(Memory::focused),
+        Some(clicked),
+        "focus returns to the clicked cell"
+    );
+    assert!(
+        regions
+            .work
+            .ok_or("work area")?
+            .contains(opener.rect().center()),
+        "visible Entry after return"
     );
     Ok(())
 }

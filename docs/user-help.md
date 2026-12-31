@@ -169,8 +169,10 @@ are closed until you reload it.
 
 For a single file, follow the [bilingual quick guide](guide/README.md).
 In a narrow workspace, selecting a row opens its details. **Back to list**
-restores the list with your search and selection. **Show details** reopens the
-current item. Use the checkbox to include an Entry in an Extraction.
+restores your search, selection and scroll position. Focus returns to the
+row or **Show details** button that opened the view when it is still available.
+**Show details** requires a selection. Use the checkbox to include an Entry
+in an Extraction.
 
 **Extract selected…**, **Extract shown…** and **Extract all…** open the dialog **Extract
 Entries** with the scope, the target (a new folder `SC-EXPORT-<Channel>-<Build>-<time>` inside the chosen

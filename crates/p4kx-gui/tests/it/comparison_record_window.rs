@@ -298,6 +298,8 @@ fn the_records_tab_is_missing_without_the_record_level() -> TestResult {
 
 #[test]
 fn a_narrow_record_comparison_waits_for_a_selection_before_offering_details() -> TestResult {
+    use egui_kittest::kittest::NodeT;
+
     let (_dir, old, new) = pair()?;
     let mut harness = records_shown(
         (&old, &new),
@@ -307,7 +309,10 @@ fn a_narrow_record_comparison_waits_for_a_selection_before_offering_details() ->
     harness.set_size(egui::vec2(640.0, 400.0));
     harness.run_quiet();
     assert!(
-        harness.query_by_label("Show details").is_none(),
+        harness
+            .get_by_label("Show details")
+            .accesskit_node()
+            .is_disabled(),
         "no empty details"
     );
     let regions = ui::regions(&harness.ctx);
@@ -334,7 +339,10 @@ fn a_narrow_record_comparison_waits_for_a_selection_before_offering_details() ->
     harness.get_by_label("Back to list").click();
     harness.run_quiet();
     assert!(
-        harness.query_by_label("Show details").is_some(),
+        !harness
+            .get_by_label("Show details")
+            .accesskit_node()
+            .is_disabled(),
         "reopen selected Record"
     );
     assert!(detail_loaded(harness.state()), "retained Record details");

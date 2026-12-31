@@ -1,4 +1,4 @@
-# P4KX · Kurzanleitung / Quick guide · Rev. 1
+# P4KX · Kurzanleitung / Quick guide · Rev. 2
 
 [Deutsch](de-DE.md) · [British English](en-GB.md)
 
@@ -11,18 +11,22 @@ The text versions above adapt to your font size.
 - [Bildschirm / Screen (PDF)](p4kx-screen.pdf)
 - [Druck / Print (PDF)](p4kx-print.pdf)
 
-## Rebuild revision 1
+## Rebuild revision 2
 
 Use Python 3.13 with reportlab 5.2.0, svglib 2.6.1 and pypdf 7.4.2.
-Run from the repository root with the published flieder-egui 0.9.0
+Run from the repository root with the published flieder-egui 0.10.0
 package installed by Cargo. The two Noto Sans font files in that package
 are covered by the [font licence](../../THIRD-PARTY-NOTICES.md).
 Keep the [product and sender artwork](../design/logo.md) together with the sources.
 
 ```powershell
-$fonts = Get-Item "$HOME/.cargo/registry/src/*/flieder-egui-0.9.0/assets/noto-sans"
+$fonts = Get-Item "$HOME/.cargo/registry/src/*/flieder-egui-0.10.0/assets/noto-sans"
 python -B docs/guide/build.py --fonts $fonts[0].FullName
 ```
+
+The document heading role uses `#BD75FF` on dark paper and `#6720B0` on white.
+Measure the 14 pt gap after the title and the 20 pt and 12 pt gaps around
+section headings between line boxes. The larger of adjacent gaps applies.
 
 Update both Markdown sources together. Use a single paragraph per line.
 Check the [extraction steps](../user-help.md#extracting) in both languages on

@@ -348,6 +348,7 @@ https://crates.io/crates/option-ext/0.2.0 and from https://github.com/soc/option
 | `darling` | 0.24.1 | MIT License | <https://github.com/TedDriggs/darling> |
 | `darling_core` | 0.24.1 | MIT License | <https://github.com/TedDriggs/darling> |
 | `darling_macro` | 0.24.1 | MIT License | <https://github.com/TedDriggs/darling> |
+| `data-url` | 0.3.2 | MIT License | <https://crates.io/crates/data-url/0.3.2> |
 | `digest` | 0.11.3 | MIT License | <https://github.com/RustCrypto/traits> |
 | `dirs` | 7.0.0 | MIT License | <https://codeberg.org/dirs/dirs-rs> |
 | `dirs-sys` | 0.5.0 | MIT License | <https://github.com/dirs-dev/dirs-sys-rs> |
@@ -385,9 +386,10 @@ https://crates.io/crates/option-ext/0.2.0 and from https://github.com/soc/option
 | `fearless_simd_macros` | 0.1.0 | MIT License | <https://github.com/linebender/fearless_simd> |
 | `fixedbitset` | 0.5.7 | MIT License | <https://github.com/petgraph/fixedbitset> |
 | `flate2` | 1.1.10 | MIT License | <https://github.com/rust-lang/flate2-rs> |
-| `flieder-design` | 0.9.0 | MIT License | <https://crates.io/crates/flieder-design/0.9.0> |
-| `flieder-egui` | 0.9.0 | MIT License, SIL Open Font License 1.1 | <https://crates.io/crates/flieder-egui/0.9.0> |
-| `flieder-i18n` | 0.9.0 | MIT License | <https://crates.io/crates/flieder-i18n/0.9.0> |
+| `flieder-design` | 0.10.0 | MIT License | <https://crates.io/crates/flieder-design/0.10.0> |
+| `flieder-egui` | 0.10.0 | MIT License, SIL Open Font License 1.1 | <https://crates.io/crates/flieder-egui/0.10.0> |
+| `flieder-i18n` | 0.10.0 | MIT License | <https://crates.io/crates/flieder-i18n/0.10.0> |
+| `float-cmp` | 0.9.0 | MIT License | <https://crates.io/crates/float-cmp/0.9.0> |
 | `fluent-bundle` | 0.16.0 | MIT License | <https://github.com/projectfluent/fluent-rs> |
 | `fluent-langneg` | 0.13.1 | MIT License | <https://github.com/projectfluent/fluent-langneg-rs> |
 | `fluent-syntax` | 0.12.0 | MIT License | <https://github.com/projectfluent/fluent-rs> |
@@ -441,6 +443,7 @@ https://crates.io/crates/option-ext/0.2.0 and from https://github.com/soc/option
 | `idna` | 1.1.0 | MIT License | <https://github.com/servo/rust-url/> |
 | `idna_adapter` | 1.2.2 | MIT License | <https://github.com/hsivonen/idna_adapter> |
 | `image` | 0.25.10 | MIT License | <https://github.com/image-rs/image> |
+| `imagesize` | 0.15.0 | MIT License | <https://crates.io/crates/imagesize/0.15.0> |
 | `indexmap` | 2.14.2 | MIT License | <https://github.com/indexmap-rs/indexmap> |
 | `inflections` | 1.1.1 | MIT License | <https://docs.rs/inflections> |
 | `inout` | 0.2.4 | MIT License | <https://github.com/RustCrypto/utils> |
@@ -516,6 +519,7 @@ https://crates.io/crates/option-ext/0.2.0 and from https://github.com/soc/option
 | `phf_generator` | 0.14.0 | MIT License | <https://github.com/rust-phf/rust-phf> |
 | `phf_macros` | 0.14.0 | MIT License | <https://github.com/rust-phf/rust-phf> |
 | `phf_shared` | 0.14.0 | MIT License | <https://github.com/rust-phf/rust-phf> |
+| `pico-args` | 0.5.0 | MIT License | <https://crates.io/crates/pico-args/0.5.0> |
 | `pin-project-lite` | 0.2.17 | MIT License | <https://github.com/taiki-e/pin-project-lite> |
 | `piper` | 0.2.5 | MIT License | <https://github.com/smol-rs/piper> |
 | `png` | 0.18.1 | MIT License | <https://github.com/image-rs/image-png> |
@@ -545,7 +549,9 @@ https://crates.io/crates/option-ext/0.2.0 and from https://github.com/soc/option
 | `ref-cast-impl` | 1.0.27 | MIT License | <https://github.com/dtolnay/ref-cast> |
 | `regex-automata` | 0.4.18 | MIT License | <https://github.com/rust-lang/regex> |
 | `renderdoc-sys` | 1.1.0 | MIT License | <https://github.com/ebkalderon/renderdoc-rs> |
+| `resvg` | 0.50.0 | MIT License | <https://crates.io/crates/resvg/0.50.0> |
 | `rfd` | 0.17.2 | MIT License | <https://github.com/PolyMeilex/rfd> |
+| `rgb` | 0.8.53 | MIT License | <https://crates.io/crates/rgb/0.8.53> |
 | `ring` | 0.17.14 | Apache License 2.0, ISC License | <https://github.com/briansmith/ring> |
 | `rmcp` | 3.5.1 | Apache License 2.0 | <https://github.com/modelcontextprotocol/rust-sdk/> |
 | `rmcp-macros` | 3.5.1 | Apache License 2.0 | <https://github.com/modelcontextprotocol/rust-sdk/> |
@@ -579,6 +585,7 @@ https://crates.io/crates/option-ext/0.2.0 and from https://github.com/soc/option
 | `sha2` | 0.11.1 | MIT License | <https://github.com/RustCrypto/hashes> |
 | `signal-hook-registry` | 1.4.8 | MIT License | <https://github.com/vorner/signal-hook> |
 | `simd-adler32` | 0.3.10 | MIT License | <https://github.com/mcountryman/simd-adler32> |
+| `simplecss` | 0.2.2 | MIT License | <https://crates.io/crates/simplecss/0.2.2> |
 | `siphasher` | 1.0.4 | MIT License | <https://github.com/jedisct1/rust-siphash> |
 | `skrifa` | 0.49.0 | MIT License | <https://github.com/googlefonts/fontations> |
 | `slab` | 0.4.12 | MIT License | <https://github.com/tokio-rs/slab> |
@@ -593,6 +600,7 @@ https://crates.io/crates/option-ext/0.2.0 and from https://github.com/soc/option
 | `strict-num` | 0.1.1 | MIT License | <https://github.com/RazrFalcon/strict-num> |
 | `strsim` | 0.11.1 | MIT License | <https://github.com/rapidfuzz/strsim-rs> |
 | `subtle` | 2.6.1 | BSD 3-Clause "New" or "Revised" License | <https://github.com/dalek-cryptography/subtle> |
+| `svgtypes` | 0.16.2 | MIT License | <https://crates.io/crates/svgtypes/0.16.2> |
 | `syn` | 2.0.119 | MIT License | <https://github.com/dtolnay/syn> |
 | `syn` | 3.0.9 | MIT License | <https://github.com/dtolnay/syn> |
 | `synstructure` | 0.14.0 | MIT License | <https://github.com/mystor/synstructure> |
@@ -636,6 +644,7 @@ https://crates.io/crates/option-ext/0.2.0 and from https://github.com/soc/option
 | `ureq` | 3.4.2 | MIT License | <https://github.com/algesten/ureq> |
 | `ureq-proto` | 0.6.5 | MIT License | <https://github.com/algesten/ureq-proto> |
 | `url` | 2.5.8 | MIT License | <https://github.com/servo/rust-url> |
+| `usvg` | 0.50.0 | MIT License | <https://crates.io/crates/usvg/0.50.0> |
 | `utf8-zero` | 0.8.1 | MIT License | <https://github.com/algesten/utf8-zero> |
 | `utf8_iter` | 1.0.4 | MIT License | <https://github.com/hsivonen/utf8_iter> |
 | `utf8parse` | 0.2.2 | MIT License | <https://github.com/alacritty/vte> |
@@ -3932,6 +3941,7 @@ DEALINGS IN THE SOFTWARE.
 
 Used by:
 
+- `data-url` 0.3.2 (<https://crates.io/crates/data-url/0.3.2>)
 - `idna` 1.1.0 (<https://github.com/servo/rust-url/>)
 - `percent-encoding` 2.3.2 (<https://github.com/servo/rust-url/>)
 - `url` 2.5.8 (<https://github.com/servo/rust-url>)
@@ -4165,6 +4175,34 @@ NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE
 LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
 OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+```
+
+#### MIT License
+
+Used by:
+
+- `float-cmp` 0.9.0 (<https://crates.io/crates/float-cmp/0.9.0>)
+
+```text
+Copyright (c) 2014-2020 Optimal Computing (NZ) Ltd
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of
+this software and associated documentation files (the "Software"), to deal in
+the Software without restriction, including without limitation the rights to
+use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies
+of the Software, and to permit persons to whom the Software is furnished to do
+so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS
+IN THE SOFTWARE.
 ```
 
 #### MIT License
@@ -5757,6 +5795,34 @@ THE SOFTWARE.
 
 Used by:
 
+- `svgtypes` 0.16.2 (<https://crates.io/crates/svgtypes/0.16.2>)
+
+```text
+Copyright (c) 2018 Yevhenii Reizner
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+```
+
+#### MIT License
+
+Used by:
+
 - `dirs-sys` 0.5.0 (<https://github.com/dirs-dev/dirs-sys-rs>)
 - `dirs` 7.0.0 (<https://codeberg.org/dirs/dirs-rs>)
 
@@ -6273,6 +6339,34 @@ CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
 OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
+```
+
+#### MIT License
+
+Used by:
+
+- `pico-args` 0.5.0 (<https://crates.io/crates/pico-args/0.5.0>)
+
+```text
+Copyright (c) 2019 Yevhenii Reizner
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
 ```
 
 #### MIT License
@@ -7340,6 +7434,41 @@ SOFTWARE.
 
 Used by:
 
+- `resvg` 0.50.0 (<https://crates.io/crates/resvg/0.50.0>)
+- `usvg` 0.50.0 (<https://crates.io/crates/usvg/0.50.0>)
+
+```text
+Copyright 2017 the Resvg Authors
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+```
+
+#### MIT License
+
+Used by:
+
 - `nohash-hasher` 0.2.0 (<https://github.com/paritytech/nohash-hasher>)
 
 ```text
@@ -7750,6 +7879,36 @@ SOFTWARE.
 
 Used by:
 
+- `imagesize` 0.15.0 (<https://crates.io/crates/imagesize/0.15.0>)
+
+```text
+MIT License
+
+Copyright (c) 2017 Maiddog
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+#### MIT License
+
+Used by:
+
 - `static_assertions` 1.1.0 (<https://github.com/nvzqz/static-assertions-rs>)
 
 ```text
@@ -8012,6 +8171,36 @@ SOFTWARE.
 
 Used by:
 
+- `rgb` 0.8.53 (<https://crates.io/crates/rgb/0.8.53>)
+
+```text
+MIT License
+
+Copyright (c) 2019 Kornel
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+#### MIT License
+
+Used by:
+
 - `ureq` 3.4.2 (<https://github.com/algesten/ureq>)
 
 ```text
@@ -8223,7 +8412,7 @@ SOFTWARE.
 
 Used by:
 
-- `flieder-egui` 0.9.0 (<https://crates.io/crates/flieder-egui/0.9.0>)
+- `flieder-egui` 0.10.0 (<https://crates.io/crates/flieder-egui/0.10.0>)
 
 ```text
 MIT License
@@ -8441,9 +8630,9 @@ SOFTWARE.
 
 Used by:
 
-- `flieder-design` 0.9.0 (<https://crates.io/crates/flieder-design/0.9.0>)
-- `flieder-egui` 0.9.0 (<https://crates.io/crates/flieder-egui/0.9.0>)
-- `flieder-i18n` 0.9.0 (<https://crates.io/crates/flieder-i18n/0.9.0>)
+- `flieder-design` 0.10.0 (<https://crates.io/crates/flieder-design/0.10.0>)
+- `flieder-egui` 0.10.0 (<https://crates.io/crates/flieder-egui/0.10.0>)
+- `flieder-i18n` 0.10.0 (<https://crates.io/crates/flieder-i18n/0.10.0>)
 
 ```text
 MIT License
@@ -9616,6 +9805,36 @@ THE SOFTWARE.
 
 Used by:
 
+- `simplecss` 0.2.2 (<https://crates.io/crates/simplecss/0.2.2>)
+
+```text
+The MIT License (MIT)
+
+Copyright (c) 2018 Reizner Evgeniy
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+#### MIT License
+
+Used by:
+
 - `roxmltree` 0.21.2 (<https://github.com/RazrFalcon/roxmltree>)
 
 ```text
@@ -10663,7 +10882,7 @@ Exhibit B - "Incompatible With Secondary Licenses" Notice
 
 Used by:
 
-- `flieder-egui` 0.9.0 (<https://crates.io/crates/flieder-egui/0.9.0>)
+- `flieder-egui` 0.10.0 (<https://crates.io/crates/flieder-egui/0.10.0>)
 
 ```text
 Copyright 2022 The Noto Project Authors (https://github.com/notofonts/latin-greek-cyrillic)

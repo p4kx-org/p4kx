@@ -86,11 +86,7 @@ pub(super) fn show(ui: &mut Ui, model: &mut Model, requests: &mut Requests) {
         .auto_shrink([false, true])
         .show(ui, |ui| {
             regions::clip(ui);
-            let gap = crate::theme::tokens::SPACE_1;
-            egui::Frame::NONE
-                .inner_margin(crate::widgets::frames::px(gap))
-                .show(ui, |ui| choices(ui, model, gap.mul_add(-2.0, width)))
-                .inner
+            choices(ui, model, width)
         })
         .inner;
     if let Some(mode) = chosen.mode {

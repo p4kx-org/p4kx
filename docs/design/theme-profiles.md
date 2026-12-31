@@ -2,7 +2,8 @@
 
 P4KX startet mit **Flieder** und folgt der **Systemvorgabe**. Ohne Signal gilt Dunkel.
 [ADR-0424](../adr/0424-flieder-workspaces.md)
-legt die Profile und den Vorrang der Systemeinstellungen fest. Für die gemeinsame
+legt die Profile und den Vorrang der Systemeinstellungen fest.
+[ADR-0425](../adr/0425-workspace-icons.md) beschreibt Symbole und Fokusrückgabe. Für die gemeinsame
 Umsetzung gilt [ADR-0421](../adr/0421-desktop-profiles-and-shared-components.md).
 
 ## Auswahl
@@ -119,7 +120,7 @@ bisherigen Freigaben, Sicherheitsvorgaben und Release-Regeln unberührt.
 
 ## Abgleich mit der Gestaltung
 
-Flieder UI 0.9.0 liefert über `Palette::brand` die Grundgestaltung.
+Flieder UI 0.10.0 liefert über `Palette::brand` die Grundgestaltung.
 `system::Settings` und `ViewTheme::apply` bestimmen den wirksamen Fensterstil.
 Die [Übersicht der 52 Integrationspunkte](flieder-integration.md) ordnet
 Bedienelemente, Produktzustand und Prüfungen einander zu.
@@ -150,10 +151,14 @@ und britisch-englischen Beschriftungen.
 
 Im Flieder-Profil stehen die Produktmarke und das Menü auf der Kopffläche.
 Die Build-Angabe wechselt bei Platzmangel in die Statusleiste. Die Reiter stehen
-im Kopf, wenn ihre gemessene Breite hineinpasst. In der eigenen Zeile bleibt
-der aktive Reiter beim Wechsel sichtbar. Die gemeinsame Reiterleiste in 0.9.0
-zeigt ein generisches Symbol. Die vollständige fachliche Zuordnung setzt die
-Freigabe der fehlenden Rollen im gemeinsamen Paket voraus.
+bei komfortabler Dichte im Kopf, wenn ihre gemessene Breite hineinpasst.
+Kompakt und Touch halten mit einer eigenen Reiterzeile den Abstand von acht
+Punkten zwischen Bild- und Wortmarke ein. In der eigenen Zeile bleibt
+der aktive Reiter beim Wechsel sichtbar. Jeder Arbeitsbereich hat ein
+eigenes Tabler-Symbol und einen übersetzten Namen. Bei einer einzelnen
+DataForge-Datei behalten die verfügbaren Reiter ihre Zuordnung.
+Die [Zuordnung der Symbole](flieder-integration.md#arbeitsbereiche)
+gilt für alle Profile.
 
 Bei ausreichend Platz zentriert Flieder die Arbeitsfläche bis 1.800 Punkte
 und setzt die aktuelle Aufgabe unter die Kontextzeile. Die Überschrift weicht
@@ -166,7 +171,9 @@ verstellbare Trennung.
 Bei wenig Platz wechselt die Auswahl in Durchsuchen, Vergleich, Entities,
 Sounds und UI zur Detailansicht. **Zurück zur Liste** und **Details anzeigen**
 wechseln nur die Ansicht. Suchtext, Auswahl und offene Eingaben bleiben im
-Produktmodell. Unter 840 verfügbaren Punkten verwendet Flieder einen Bereich.
+Produktmodell. Ohne Auswahl ist **Details anzeigen** deaktiviert.
+Die Rückkehr setzt den Fokus auf den Auslöser, sofern er noch verfügbar ist.
+Unter 840 verfügbaren Punkten verwendet Flieder einen Bereich.
 Die Mindestgröße des Fensters bleibt 640 × 400.
 
 ## Lokale Prüfung

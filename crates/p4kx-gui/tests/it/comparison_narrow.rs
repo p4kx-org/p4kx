@@ -28,6 +28,8 @@ fn the_smallest_comparison_reaches_a_change_and_returns_after_expanding_director
 }
 
 fn round_trip(harness: &mut Harness<'_, State>, language: Language) -> TestResult {
+    use egui_kittest::kittest::NodeT;
+
     let (directories, change, back, details) = match language {
         Language::German => (
             "Nach Verzeichnis (2)",
@@ -43,7 +45,7 @@ fn round_trip(harness: &mut Harness<'_, State>, language: Language) -> TestResul
         ),
     };
     assert!(
-        harness.query_by_label(details).is_none(),
+        harness.get_by_label(details).accesskit_node().is_disabled(),
         "no empty details"
     );
     activate(harness, directories)?;
@@ -70,7 +72,7 @@ fn round_trip(harness: &mut Harness<'_, State>, language: Language) -> TestResul
         "selected change retained"
     );
     assert!(
-        harness.query_by_label(details).is_some(),
+        !harness.get_by_label(details).accesskit_node().is_disabled(),
         "details can be reopened"
     );
     Ok(())
