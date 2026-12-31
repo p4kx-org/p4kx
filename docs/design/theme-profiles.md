@@ -120,7 +120,7 @@ bisherigen Freigaben, Sicherheitsvorgaben und Release-Regeln unberührt.
 
 ## Abgleich mit der Gestaltung
 
-Flieder UI 0.11.1 liefert über `Palette::brand` die Grundgestaltung.
+Flieder UI 0.11.2 liefert über `Palette::brand` die Grundgestaltung.
 `system::Settings` und `ViewTheme::apply` bestimmen den wirksamen Fensterstil.
 Die [Übersicht der 52 Integrationspunkte](flieder-integration.md) ordnet
 Bedienelemente, Produktzustand und Prüfungen einander zu.
