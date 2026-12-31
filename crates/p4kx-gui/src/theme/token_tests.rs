@@ -21,6 +21,7 @@ fn colours() -> BTreeMap<String, Color32> {
         ("color-bg-black", p::BLACK),
         ("color-canvas", p::CANVAS),
         ("brand-tile", p::BRAND_TILE),
+        ("brand-cross", p::BRAND_CROSS),
         ("color-accent-light", p::ACCENT_LIGHT),
         ("color-accent-dark", p::ACCENT_DARK),
         ("color-gray-1", p::GRAY_1),

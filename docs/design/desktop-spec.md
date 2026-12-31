@@ -175,10 +175,12 @@ in einer Gefahrenmeldung und „Schließen“ als einziger Fußaktion. Kopf und 
 lange Gründe verwenden den vorhandenen scrollbaren Körper. Ein regulärer Abbruch ist kein
 Fehler. Das Modal verwendet ausschließlich die bestehenden Profilwerte.
 
-**D.4 Marke: Logo-Zeichen vor der Wortmarke, in Orange.** In der Kopfzeile steht das Logo-Zeichen
-(Datenklammern um ein X, [`logo.md`](logo.md), ADR-0075) 32 px groß (`brandMarkSize`), 8 px
-(`brandGap`) davor die Wortmarke „P4KX" SemiBold 600, 14,4 px, `color-primary`. Fenster, Taskleiste,
-Programmdateien und Installer zeigen die Kachel des Logos.
+**D.4 Bildmarke und Wortmarke.** Die [Bildmarke](logo.md) ist 32 Punkte groß
+(`brandMarkSize`). Mit 8 Punkten Abstand (`brandGap`) folgt die Wortmarke „P4KX“
+in der Akzentfarbe des Profils. Weiße Klammern umschließen ein limettengrünes X.
+Auf dunklen Kopfflächen steht das Zeichen frei. Auf hellen Kopfflächen sowie als
+Fenster-, Taskleisten-, Programm- und Installationssymbol steht es auf einer
+auberginefarbenen Kachel (ADR-0426).
 
 **D.5 Fortschritt: Orange.** Fortschritt ist laufende Aktivität, wie Spinner und
 Lade-Indikator, die das DS orange zeichnet. Grün bedeutet im DS einen erreichten Zustand

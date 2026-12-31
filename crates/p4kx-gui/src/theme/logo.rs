@@ -39,7 +39,7 @@ const BEZIER_QUARTER: f32 = 0.552_284_8;
 /// Which drawing of the logo to rasterise.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Variant {
-    /// The drawing on a rounded canvas tile, the icon.
+    /// The drawing on a rounded aubergine tile, the icon.
     Tile,
     /// The drawing alone on a transparent ground.
     Mark,
@@ -99,8 +99,8 @@ pub fn rgba(variant: Variant, size: u32) -> Vec<u8> {
     let strokes = [
         (&LEFT_BRACKET[..], palette::WHITE, &brackets),
         (&RIGHT_BRACKET[..], palette::WHITE, &brackets),
-        (&BACK_STROKE[..], palette::ACCENT_DARK, &cross),
-        (&FRONT_STROKE[..], palette::PRIMARY, &cross),
+        (&BACK_STROKE[..], palette::BRAND_CROSS, &cross),
+        (&FRONT_STROKE[..], palette::BRAND_CROSS, &cross),
     ];
     for (points, colour, stroke) in strokes {
         if let Some(path) = polyline(points) {
@@ -175,7 +175,7 @@ const fn to_f32(value: u32) -> f32 {
 
 #[cfg(test)]
 mod tests {
-    use super::{ICON_SIZE, Variant, rgba, window_icon};
+    use super::{ICON_SIZE, Variant};
     use crate::theme::palette;
 
     fn pixel(data: &[u8], size: u32, x: u32, y: u32) -> [u8; 4] {
@@ -190,8 +190,8 @@ mod tests {
     }
 
     #[test]
-    fn the_tile_is_canvas_with_transparent_corners_and_the_drawing_in_theme_colours() {
-        let data = rgba(Variant::Tile, 130);
+    fn the_tile_has_transparent_corners_and_fixed_brand_colours() {
+        let data = super::rgba(Variant::Tile, 130);
 
         assert_eq!(
             pixel(&data, 130, 65, 10),
@@ -211,19 +211,19 @@ mod tests {
         );
         assert_eq!(
             pixel(&data, 130, 65, 65),
-            colour(palette::PRIMARY),
-            "front stroke on top"
+            colour(palette::BRAND_CROSS),
+            "lime centre"
         );
         assert_eq!(
             pixel(&data, 130, 54, 48),
-            colour(palette::ACCENT_DARK),
-            "back stroke"
+            colour(palette::BRAND_CROSS),
+            "descending diagonal"
         );
     }
 
     #[test]
     fn the_mark_has_no_tile() {
-        let data = rgba(Variant::Mark, 130);
+        let data = super::rgba(Variant::Mark, 130);
 
         assert_eq!(pixel(&data, 130, 65, 10)[3], 0, "transparent ground");
         assert_eq!(pixel(&data, 130, 28, 65), colour(palette::WHITE), "bracket");
@@ -231,7 +231,7 @@ mod tests {
 
     #[test]
     fn the_window_icon_is_a_square_of_the_icon_size() {
-        let icon = window_icon();
+        let icon = super::window_icon();
 
         assert_eq!((icon.width, icon.height), (ICON_SIZE, ICON_SIZE), "square");
         assert_eq!(icon.rgba.len(), 4 * 256 * 256, "rows");
@@ -239,6 +239,6 @@ mod tests {
 
     #[test]
     fn a_zero_size_has_no_pixels() {
-        assert!(rgba(Variant::Mark, 0).is_empty(), "nothing");
+        assert!(super::rgba(Variant::Mark, 0).is_empty(), "nothing");
     }
 }

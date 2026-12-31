@@ -3,21 +3,18 @@
 
 use egui::{Align2, Color32, CornerRadius, Rect, TextureOptions, Ui, pos2, vec2};
 use egui_kittest::Harness;
-use flieder_egui::design::{Mode, Palette, Rgb};
+use flieder_egui::appearance;
+use flieder_egui::design::{Mode, Palette};
 use p4kx_gui::theme::tokens::{Weight, font};
 use p4kx_gui::theme::{self, logo};
 
 use super::{TestResult, Variant, design, renderer, save};
 
-const fn colour(value: Rgb) -> Color32 {
-    Color32::from_rgb(value.red, value.green, value.blue)
-}
-
 fn draw(ui: &Ui, side: u16, texture: &mut Option<egui::TextureHandle>) {
     let area = ui.ctx().content_rect();
     let palette = Palette::brand(Mode::Dark);
     let painter = ui.painter();
-    painter.rect_filled(area, CornerRadius::ZERO, colour(palette.canvas));
+    painter.rect_filled(area, CornerRadius::ZERO, appearance::colour(palette.canvas));
     let mark = texture.get_or_insert_with(|| {
         ui.ctx().load_texture(
             "social-mark",
@@ -27,7 +24,7 @@ fn draw(ui: &Ui, side: u16, texture: &mut Option<egui::TextureHandle>) {
     });
     let side = f32::from(side);
     let gap = side / 7.0;
-    let violet = colour(palette.accent);
+    let violet = appearance::colour(palette.accent);
     let text = painter.layout_no_wrap("P4KX".into(), font(side * 0.6, Weight::Bold), violet);
     let wide = area.width() > area.height();
     let offset = if wide {
@@ -86,20 +83,23 @@ fn the_product_fits_wide_square_and_portrait_previews() -> TestResult {
             (u32::from(width), u32::from(height)),
             "{name}"
         );
-        let canvas = colour(Palette::brand(Mode::Dark).canvas);
+        let canvas = appearance::colour(Palette::brand(Mode::Dark).canvas);
         assert_eq!(image.get_pixel(2, 2).0, canvas.to_array(), "{name} canvas");
-        let orange = theme::palette::PRIMARY.to_array();
+        let lime = theme::palette::BRAND_CROSS.to_array();
         assert!(
-            image.pixels().any(|pixel| pixel.0 == orange),
+            image.pixels().any(|pixel| pixel.0 == lime),
             "{name} lacks the product mark"
         );
         let file = design(&format!("p4kx-social-{name}.png"));
         if std::env::var_os("P4KX_WRITE_LOGO_ASSETS").is_some() {
             save(&file, image.width(), image.height(), image.as_raw())?;
         }
-        let dimensions =
-            png::Decoder::new(std::io::BufReader::new(std::fs::File::open(file)?)).read_info()?;
-        assert_eq!(dimensions.info().size(), image.dimensions(), "{name} file");
+        let (width, height, rgba) = super::decode(&std::fs::read(file)?)?;
+        assert_eq!((width, height), image.dimensions(), "{name} file");
+        assert!(
+            rgba.as_chunks::<4>().0.contains(&lime),
+            "{name} file lacks the lime X"
+        );
     }
     Ok(())
 }

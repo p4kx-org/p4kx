@@ -4,6 +4,8 @@
 //! The colour tokens of the P4KX design, named as in the token fixture.
 
 use egui::Color32;
+use flieder_egui::appearance;
+use flieder_egui::design::Rgb;
 
 /// `color-primary`, the house orange: the filled CTA, headings, links, focus and HUD brackets.
 pub const PRIMARY: Color32 = Color32::from_rgb(0xE7, 0x7E, 0x23);
@@ -14,7 +16,9 @@ pub const BLACK: Color32 = Color32::from_rgb(0x00, 0x00, 0x00);
 /// `color-canvas`: the background around the working surfaces.
 pub const CANVAS: Color32 = Color32::from_rgb(0x0D, 0x0F, 0x12);
 /// `brand-tile`: the fixed background of the shipped logo artwork.
-pub const BRAND_TILE: Color32 = Color32::from_rgb(0x0F, 0x0F, 0x0F);
+pub const BRAND_TILE: Color32 = appearance::colour(Rgb::AUBERGINE);
+/// Fixed colour of both diagonals in the product mark.
+pub const BRAND_CROSS: Color32 = appearance::colour(Rgb::LIME);
 /// `color-accent-light`: the hover state of every orange element.
 pub const ACCENT_LIGHT: Color32 = Color32::from_rgb(0xEE, 0xB6, 0x4B);
 /// `color-accent-dark`: admin chrome and deep accents, never text.

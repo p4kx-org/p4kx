@@ -55,6 +55,7 @@
     "background": "surface-bar",
     "borderBottom": {"width": 2, "color": "color-primary"},
     "brandMarkSize": 32,
+    "productMark": {"tile": "brand-tile", "brackets": "color-white", "cross": "brand-cross"},
     "brandGap": 8,
     "wordmarkHeight": 24,
     "brandPaddingRight": 24,
