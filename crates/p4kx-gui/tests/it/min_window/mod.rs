@@ -12,6 +12,7 @@ mod browse;
 mod checks;
 mod dialogs;
 mod packages;
+mod tab_edges;
 mod tabs;
 
 use std::fs::File;

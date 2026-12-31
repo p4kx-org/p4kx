@@ -1,6 +1,6 @@
 # Flieder UI im P4KX-Fenster
 
-P4KX bindet `flieder-egui =0.11.0` mit `fluent`, `icons` und `noto-sans` ein.
+P4KX bindet `flieder-egui =0.11.1` mit `fluent`, `icons` und `noto-sans` ein.
 Die Bibliothek stellt die Bedienelemente bereit. P4KX liefert Daten,
 Befehle, Texte und die Anbindung an das Betriebssystem. Die Tabelle nennt
 für jeden Prüfpunkt einen konkreten Einsatz im [Fenster](../../crates/p4kx-gui/src/).
@@ -25,6 +25,9 @@ die Build-Angabe und die Breite der Menübefehle einschließlich der Abstände.
 Die Komponente misst die 32 Punkte breite Bildmarke und den über
 `mark_gap(BRAND_GAP)` festgelegten Abstand von acht Punkten selbst.
 Bei knapper Breite stehen die Reiter in einer eigenen Zeile.
+An den Rändern zeigt `Bar::tabs` je nach Platz das ganze Symbol oder
+den lesbaren Anfang des Titels. Tooltip und AccessKit nennen den
+vollständigen Namen des Arbeitsbereichs.
 `measure_headline` misst den Titel für die aktuelle Schrift und Sprache.
 `ui/details` verwendet `Details::set_inspector_enabled` und die gemeinsamen
 Beschriftungen für Wechsel und Rückkehr. Für Entities richtet

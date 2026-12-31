@@ -386,9 +386,9 @@ https://crates.io/crates/option-ext/0.2.0 and from https://github.com/soc/option
 | `fearless_simd_macros` | 0.1.0 | MIT License | <https://github.com/linebender/fearless_simd> |
 | `fixedbitset` | 0.5.7 | MIT License | <https://github.com/petgraph/fixedbitset> |
 | `flate2` | 1.1.10 | MIT License | <https://github.com/rust-lang/flate2-rs> |
-| `flieder-design` | 0.11.0 | MIT License | <https://crates.io/crates/flieder-design/0.11.0> |
-| `flieder-egui` | 0.11.0 | MIT License, SIL Open Font License 1.1 | <https://crates.io/crates/flieder-egui/0.11.0> |
-| `flieder-i18n` | 0.11.0 | MIT License | <https://crates.io/crates/flieder-i18n/0.11.0> |
+| `flieder-design` | 0.11.1 | MIT License | <https://crates.io/crates/flieder-design/0.11.1> |
+| `flieder-egui` | 0.11.1 | MIT License, SIL Open Font License 1.1 | <https://crates.io/crates/flieder-egui/0.11.1> |
+| `flieder-i18n` | 0.11.1 | MIT License | <https://crates.io/crates/flieder-i18n/0.11.1> |
 | `float-cmp` | 0.9.0 | MIT License | <https://crates.io/crates/float-cmp/0.9.0> |
 | `fluent-bundle` | 0.16.0 | MIT License | <https://github.com/projectfluent/fluent-rs> |
 | `fluent-langneg` | 0.13.1 | MIT License | <https://github.com/projectfluent/fluent-langneg-rs> |
@@ -635,10 +635,13 @@ https://crates.io/crates/option-ext/0.2.0 and from https://github.com/soc/option
 | `unic-langid` | 0.9.6 | MIT License | <https://github.com/zbraniecki/unic-locale> |
 | `unic-langid-impl` | 0.9.6 | MIT License | <https://github.com/zbraniecki/unic-locale> |
 | `unicase` | 2.10.0 | MIT License | <https://github.com/seanmonstar/unicase> |
+| `unicode-bidi` | 0.3.18 | MIT License | <https://crates.io/crates/unicode-bidi/0.3.18> |
+| `unicode-bidi-mirroring` | 0.4.0 | MIT License | <https://crates.io/crates/unicode-bidi-mirroring/0.4.0> |
 | `unicode-general-category` | 1.1.0 | Apache License 2.0 | <https://github.com/yeslogic/unicode-general-category> |
 | `unicode-ident` | 1.0.27 | MIT License, Unicode License v3 | <https://github.com/dtolnay/unicode-ident> |
+| `unicode-linebreak` | 0.1.5 | Apache License 2.0 | <https://crates.io/crates/unicode-linebreak/0.1.5> |
 | `unicode-properties` | 0.1.5 | MIT License, Unicode License v3 | <https://github.com/unicode-rs/unicode-properties> |
-| `unicode-segmentation` | 1.13.3 | MIT License | <https://github.com/unicode-rs/unicode-segmentation> |
+| `unicode-segmentation` | 1.14.0 | MIT License | <https://crates.io/crates/unicode-segmentation/1.14.0> |
 | `unicode-width` | 0.2.2 | MIT License | <https://github.com/unicode-rs/unicode-width> |
 | `untrusted` | 0.9.0 | ISC License | <https://github.com/briansmith/untrusted> |
 | `ureq` | 3.4.2 | MIT License | <https://github.com/algesten/ureq> |
@@ -1232,6 +1235,7 @@ Used by:
 - `codespan-reporting` 0.13.1 (<https://github.com/brendanzab/codespan>)
 - `cpal` 0.18.2 (<https://github.com/RustAudio/cpal>)
 - `self_cell` 1.3.0 (<https://github.com/Voultapher/self_cell>)
+- `unicode-linebreak` 0.1.5 (<https://crates.io/crates/unicode-linebreak/0.1.5>)
 
 ```text
                                  Apache License
@@ -4442,8 +4446,9 @@ DEALINGS IN THE SOFTWARE.
 Used by:
 
 - `heck` 0.5.0 (<https://github.com/withoutboats/heck>)
+- `unicode-bidi` 0.3.18 (<https://crates.io/crates/unicode-bidi/0.3.18>)
 - `unicode-properties` 0.1.5 (<https://github.com/unicode-rs/unicode-properties>)
-- `unicode-segmentation` 1.13.3 (<https://github.com/unicode-rs/unicode-segmentation>)
+- `unicode-segmentation` 1.14.0 (<https://crates.io/crates/unicode-segmentation/1.14.0>)
 - `unicode-width` 0.2.2 (<https://github.com/unicode-rs/unicode-width>)
 
 ```text
@@ -8412,7 +8417,7 @@ SOFTWARE.
 
 Used by:
 
-- `flieder-egui` 0.11.0 (<https://crates.io/crates/flieder-egui/0.11.0>)
+- `flieder-egui` 0.11.1 (<https://crates.io/crates/flieder-egui/0.11.1>)
 
 ```text
 MIT License
@@ -8630,9 +8635,9 @@ SOFTWARE.
 
 Used by:
 
-- `flieder-design` 0.11.0 (<https://crates.io/crates/flieder-design/0.11.0>)
-- `flieder-egui` 0.11.0 (<https://crates.io/crates/flieder-egui/0.11.0>)
-- `flieder-i18n` 0.11.0 (<https://crates.io/crates/flieder-i18n/0.11.0>)
+- `flieder-design` 0.11.1 (<https://crates.io/crates/flieder-design/0.11.1>)
+- `flieder-egui` 0.11.1 (<https://crates.io/crates/flieder-egui/0.11.1>)
+- `flieder-i18n` 0.11.1 (<https://crates.io/crates/flieder-i18n/0.11.1>)
 
 ```text
 MIT License
@@ -9962,6 +9967,36 @@ DEALINGS IN THE SOFTWARE.
 
 Used by:
 
+- `unicode-bidi-mirroring` 0.4.0 (<https://crates.io/crates/unicode-bidi-mirroring/0.4.0>)
+
+```text
+The MIT License (MIT)
+
+Copyright (c) 2020 Yevhenii Reizner
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+#### MIT License
+
+Used by:
+
 - `async-broadcast` 0.7.2 (<https://github.com/smol-rs/async-broadcast>)
 
 ```text
@@ -10882,7 +10917,7 @@ Exhibit B - "Incompatible With Secondary Licenses" Notice
 
 Used by:
 
-- `flieder-egui` 0.11.0 (<https://crates.io/crates/flieder-egui/0.11.0>)
+- `flieder-egui` 0.11.1 (<https://crates.io/crates/flieder-egui/0.11.1>)
 
 ```text
 Copyright 2022 The Noto Project Authors (https://github.com/notofonts/latin-greek-cyrillic)

@@ -14,7 +14,7 @@ use super::markdown::{Crate, Licence};
 const LEFT_OUT: [&str; 4] = ["dasp_sample", "difflib", "enum-map", "enum-map-derive"];
 
 /// Dependencies cited by published registry version.
-const REGISTRY_SOURCES: [&str; 14] = [
+const REGISTRY_SOURCES: [&str; 18] = [
     "data-url",
     "flieder-design",
     "flieder-egui",
@@ -28,6 +28,10 @@ const REGISTRY_SOURCES: [&str; 14] = [
     "rspirv",
     "simplecss",
     "svgtypes",
+    "unicode-bidi",
+    "unicode-bidi-mirroring",
+    "unicode-linebreak",
+    "unicode-segmentation",
     "usvg",
 ];
 

@@ -37,7 +37,7 @@ fn built(window: &mut Window, before: Option<u64>) -> TestResult {
     })
 }
 
-fn entities_window(
+pub(crate) fn entities_window(
     language: Language,
     size: [f32; 2],
 ) -> Result<Option<Window>, Box<dyn std::error::Error>> {
