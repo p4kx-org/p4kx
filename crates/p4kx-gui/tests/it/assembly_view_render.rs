@@ -7,10 +7,12 @@
 //! The tests need a graphics adapter, a software one is enough, and return early without one.
 //! `P4KX_RENDER_DIR` names a folder the rendered windows are written to as PNG files.
 
+mod narrow;
+
 use crate::entity_picking::{self, TestResult};
 use crate::rendering::{self, BACKGROUND, Window};
 use crate::tagging;
-use crate::waiting::{self, RunQuiet};
+use crate::waiting::RunQuiet;
 
 use std::sync::Arc;
 
@@ -22,6 +24,8 @@ use egui_kittest::wgpu::WgpuTestRenderer;
 use p4kx_gui::{
     AssemblyView, Language, LoadoutSession, Model, ViewerSupport, WorkTab, install_viewer, ui,
 };
+
+const SHIP: &str = "TEST_Ship";
 
 fn view(model: &Model) -> Option<&AssemblyView> {
     model.entities().loadout().map(LoadoutSession::assembly)
@@ -84,7 +88,7 @@ pub(crate) fn entities_window(
     let Some(mut window) = listed_window(language, size)? else {
         return Ok(None);
     };
-    entity_picking::select(&mut window.harness, "TEST_Ship")?;
+    entity_picking::select(&mut window.harness, SHIP)?;
     built(&mut window, None)?;
     Ok(Some(window))
 }
@@ -260,26 +264,6 @@ fn a_replaced_port_that_is_hidden_shows_both_chips_in_its_row() -> TestResult {
     Ok(())
 }
 
-fn open_ship(window: &mut Window) -> Result<f32, Box<dyn std::error::Error>> {
-    let harness = &mut window.harness;
-    harness.run_quiet();
-    harness.get_by_role(Role::Tree).focus();
-    harness.key_press(Key::End);
-    harness.run_quiet();
-    let row = harness.get_by_role_and_label(Role::TreeItem, "TEST_Ship");
-    assert!(row.is_focused(), "the ship has keyboard focus");
-    let work = ui::regions(&harness.ctx).work.ok_or("no workspace")?;
-    assert!(
-        work.contains_rect(row.rect()),
-        "visible ship before opening"
-    );
-    let position = row.rect().center().y;
-    harness.key_press(Key::Enter);
-    tagging::wait_until(harness, entity_picking::resolved)?;
-    built(window, None)?;
-    Ok(position)
-}
-
 #[test]
 fn the_view_and_the_tree_fit_the_smallest_window() -> TestResult {
     use flieder_egui::design::metrics;
@@ -296,15 +280,10 @@ fn the_view_and_the_tree_fit_the_smallest_window() -> TestResult {
             "assembly-small-de-DE.png",
         ),
     ] {
-        let Some(mut window) = listed_window(language, [640.0, 400.0])? else {
+        let Some(mut window) = narrow::window(language, SHIP)? else {
             return Ok(());
         };
-        window
-            .harness
-            .state_mut()
-            .entities_mut()
-            .set_query("TEST_Ship");
-        let position = open_ship(&mut window)?;
+        let origin = narrow::open_ship(&mut window, narrow::Open::Click)?;
         let image = rendering::rendered(&mut window, name)?;
         assert!(image.0 >= 640, "rendered");
         assert!(window.report.passes() >= 1, "drawn");
@@ -324,57 +303,57 @@ fn the_view_and_the_tree_fit_the_smallest_window() -> TestResult {
             work.contains_rect(canvas),
             "{language:?} canvas {canvas:?} in {work:?}"
         );
-        return_to_ship(harness)?;
-        let row = harness.get_by_role_and_label(Role::TreeItem, "TEST_Ship");
-        assert!(work.contains_rect(row.rect()), "fully visible filtered row");
-        let returned = row.rect().center().y;
+        origin.return_to_ship(harness)?;
+        assert_eq!(
+            harness.state().entities().query(),
+            SHIP,
+            "retain the filter"
+        );
+        harness.key_press(Key::Enter);
+        harness.run_quiet();
         assert!(
-            (returned - position).abs() * harness.ctx.pixels_per_point() <= 1.0,
-            "{language:?} row moved from {position} to {returned}"
+            harness
+                .get_by_role_and_label(Role::Button, back)
+                .is_focused(),
+            "{language:?} Enter reopens the ship"
         );
     }
     Ok(())
 }
 
-fn return_to_ship(harness: &mut Harness<'_, Model>) -> TestResult {
-    use egui_kittest::kittest::NodeT;
-
-    let regions = ui::regions(&harness.ctx);
-    let work = regions.work.ok_or("no workspace")?;
-    let room = regions.work_room.ok_or("no scroll area")?;
-    waiting::scroll_workspace_to_end(harness, work, room);
-    harness.run_steps(3);
-    let moved = ui::regions(&harness.ctx).work_room.ok_or("scrolled area")?;
-    assert!(moved.top() < room.top(), "keep manual scroll position");
-    let selected = harness.state().entities().selected().ok_or("no Entity")?;
-    harness.key_press(Key::Enter);
-    harness.run_quiet();
-    assert_eq!(
-        harness.state().entities().selected(),
-        Some(selected),
-        "retain the Entity"
-    );
-    let row = harness.get_by_role_and_label(Role::TreeItem, "TEST_Ship");
-    assert!(row.is_focused(), "focus on the ship");
-    assert_eq!(
-        row.accesskit_node().is_selected(),
-        Some(true),
-        "selected row"
-    );
-    assert!(work.contains(row.rect().center()), "ship in the viewport");
+#[test]
+fn the_filtered_ship_keeps_focus_after_keyboard_and_assistive_activation() -> TestResult {
+    for language in [Language::BritishEnglish, Language::German] {
+        for input in [narrow::Open::Enter, narrow::Open::AccessibleClick] {
+            let Some(mut window) = narrow::window(language, SHIP)? else {
+                return Ok(());
+            };
+            let origin = narrow::open_ship(&mut window, input)?;
+            window.harness.run_quiet();
+            origin.return_to_ship(&mut window.harness)?;
+        }
+    }
     Ok(())
 }
 
 #[test]
 fn the_unfiltered_tree_keeps_the_last_entity_active() -> TestResult {
     for language in [Language::BritishEnglish, Language::German] {
-        let Some(mut window) = listed_window(language, [640.0, 400.0])? else {
+        let Some(mut window) = narrow::window(language, "")? else {
             return Ok(());
         };
-        open_ship(&mut window)?;
+        let origin = narrow::open_ship(&mut window, narrow::Open::Enter)?;
         let harness = &mut window.harness;
         harness.run_quiet();
-        return_to_ship(harness)?;
+        origin.return_to_ship(harness)?;
+        harness.key_press(Key::ArrowUp);
+        harness.run_quiet();
+        assert!(
+            harness
+                .get_by_role_and_label(Role::TreeItem, "TEST_Gun_S4")
+                .is_focused(),
+            "{language:?} first arrow moves the cursor"
+        );
         harness.key_press(Key::Home);
         harness.run_quiet();
         assert!(
