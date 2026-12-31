@@ -4,15 +4,17 @@
 
 ## Decision
 
-Use the published Flieder UI 0.10.0 packages with the native `icons`,
+Use the published Flieder UI 0.11.2 packages with the native `icons`,
 `fluent` and `noto-sans` features. Assign one Tabler role per WorkTab.
 Retain the translated names, language-independent identifiers and the
 P4KX product mark. Include the icon licence in the generated notices.
 
 Measure the menu titles, tabs and page heading in the active style. Keep
 the [compact insets](0423-workspace-navigation-clearance.md) in the separate
-navigation row. Use the wide Flieder header when its item spacing
-respects the eight-point gap between the mark and wordmark.
+navigation row. Give the shared header the eight-point mark gap
+independently of the control density. Reserve only the menu commands
+and their internal gaps. Use top placement when opening a narrow Entity
+inspector below the filters. Leave subsequent scrolling to the user.
 Disable the detail command without a selection. Use the shared return
 action to restore focus and scroll position when the opener is still present.
 

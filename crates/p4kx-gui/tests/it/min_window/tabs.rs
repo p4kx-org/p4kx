@@ -16,16 +16,16 @@ use p4kx_gui::theme::window_metrics::{
 use p4kx_gui::{Language, Model, WorkTab, ui};
 use p4kx_settings::{Accent, Appearance, ControlDensity};
 
-use super::{MIN, every_size, opened, renderer};
+use super::MIN;
 use crate::entity_picking::TestResult;
 
 #[test]
 fn the_rail_and_the_work_surface_of_the_smallest_window_have_their_metrics() -> TestResult {
     for language in [Language::BritishEnglish, Language::German] {
-        let Some(renderer) = renderer() else {
+        let Some(renderer) = super::renderer() else {
             return Ok(());
         };
-        let (_dir, harness) = opened(WorkTab::Search, language, MIN, renderer)?;
+        let (_dir, harness) = super::opened(WorkTab::Search, language, MIN, renderer)?;
         let regions = ui::regions(&harness.ctx);
         let rail = regions.rail.ok_or("no rail")?;
         let work = regions.work.ok_or("no work surface")?;
@@ -45,10 +45,10 @@ fn the_rail_and_the_work_surface_of_the_smallest_window_have_their_metrics() -> 
 
 #[test]
 fn the_navigation_clears_the_rail_in_each_density() -> TestResult {
-    let Some(renderer) = renderer() else {
+    let Some(renderer) = super::renderer() else {
         return Ok(());
     };
-    let (_dir, mut harness) = opened(WorkTab::Archive, Language::German, MIN, renderer)?;
+    let (_dir, mut harness) = super::opened(WorkTab::Archive, Language::German, MIN, renderer)?;
     for density in [
         ControlDensity::Compact,
         ControlDensity::Comfortable,
@@ -76,10 +76,10 @@ fn the_navigation_clears_the_rail_in_each_density() -> TestResult {
 
 #[test]
 fn a_wrapped_german_toolbar_reserves_its_second_row_only_while_it_wraps() -> TestResult {
-    let Some(renderer) = renderer() else {
+    let Some(renderer) = super::renderer() else {
         return Ok(());
     };
-    let (_dir, mut harness) = opened(WorkTab::Archive, Language::German, MIN, renderer)?;
+    let (_dir, mut harness) = super::opened(WorkTab::Archive, Language::German, MIN, renderer)?;
     let height = |harness: &Harness<'_, Model>| {
         ui::regions(&harness.ctx)
             .work_room
@@ -115,52 +115,52 @@ fn a_wrapped_german_toolbar_reserves_its_second_row_only_while_it_wraps() -> Tes
 
 #[test]
 fn the_browse_tab_keeps_its_controls_apart() -> TestResult {
-    every_size(WorkTab::Archive, "browse")
+    super::every_size(WorkTab::Archive, "browse")
 }
 
 #[test]
 fn the_comparison_tab_keeps_its_controls_apart() -> TestResult {
-    every_size(WorkTab::Comparison, "comparison")
+    super::every_size(WorkTab::Comparison, "comparison")
 }
 
 #[test]
 fn the_query_tab_keeps_its_controls_apart() -> TestResult {
-    every_size(WorkTab::Query, "query")
+    super::every_size(WorkTab::Query, "query")
 }
 
 #[test]
 fn the_localization_tab_keeps_its_controls_apart() -> TestResult {
-    every_size(WorkTab::Localization, "localization")
+    super::every_size(WorkTab::Localization, "localization")
 }
 
 #[test]
 fn the_tags_tab_keeps_its_controls_apart() -> TestResult {
-    every_size(WorkTab::Tags, "tags")
+    super::every_size(WorkTab::Tags, "tags")
 }
 
 #[test]
 fn the_search_tab_keeps_its_controls_apart() -> TestResult {
-    every_size(WorkTab::Search, "search")
+    super::every_size(WorkTab::Search, "search")
 }
 
 #[test]
 fn the_entities_tab_keeps_its_controls_apart() -> TestResult {
-    every_size(WorkTab::Entities, "entities")
+    super::every_size(WorkTab::Entities, "entities")
 }
 
 #[test]
 fn the_sounds_tab_keeps_its_controls_apart() -> TestResult {
-    every_size(WorkTab::Sounds, "sounds")
+    super::every_size(WorkTab::Sounds, "sounds")
 }
 
 #[test]
 fn the_characters_tab_keeps_its_controls_apart() -> TestResult {
-    every_size(WorkTab::Characters, "characters")
+    super::every_size(WorkTab::Characters, "characters")
 }
 
 #[test]
 fn the_ui_tab_keeps_its_controls_apart() -> TestResult {
-    every_size(WorkTab::Ui, "ui")
+    super::every_size(WorkTab::Ui, "ui")
 }
 
 #[test]
@@ -184,10 +184,10 @@ fn the_buttons_of_the_search_and_localization_tabs_show_without_scrolling_at_the
     ];
     for (tab, labels) in buttons {
         for (language, label) in labels {
-            let Some(renderer) = renderer() else {
+            let Some(renderer) = super::renderer() else {
                 return Ok(());
             };
-            let (_dir, harness) = opened(tab, language, MIN, renderer)?;
+            let (_dir, harness) = super::opened(tab, language, MIN, renderer)?;
             let work = ui::regions(&harness.ctx).work.ok_or("no work surface")?;
             let button = harness.get_by_role_and_label(Role::Button, label).rect();
             assert!(
@@ -199,21 +199,16 @@ fn the_buttons_of_the_search_and_localization_tabs_show_without_scrolling_at_the
     Ok(())
 }
 
+const WIDE: [f32; 2] = [2560.0, 1080.0];
+
 #[test]
-fn the_wide_header_keeps_the_build_and_navigation_together() -> TestResult {
+fn the_wide_header_switches_to_a_separate_row_at_minimum_width() -> TestResult {
     for language in Language::ALL {
-        let Some(renderer) = renderer() else {
+        let Some(renderer) = super::renderer() else {
             return Ok(());
         };
-        let (_dir, mut harness) = opened(WorkTab::Archive, language, [2560.0, 1080.0], renderer)?;
+        let (_dir, mut harness) = super::opened(WorkTab::Archive, language, WIDE, renderer)?;
         let regions = ui::regions(&harness.ctx);
-        let tabs = regions.tabs.ok_or("navigation")?;
-        assert!(
-            regions.header.ok_or("header")?.contains_rect(tabs),
-            "inline navigation {tabs:?}"
-        );
-        assert!(regions.header_build, "build in header");
-        check_icons(&harness, language)?;
         let body = regions.list.ok_or("list")?;
         assert!(
             body.width() <= f32::from(flieder_egui::design::metrics::WORKSPACE_LIMIT),
@@ -273,50 +268,68 @@ fn check_icons(harness: &Harness<'_, Model>, language: Language) -> TestResult {
 
 #[test]
 fn the_wide_header_preserves_the_brand_gap_at_every_density() -> TestResult {
-    use p4kx_gui::theme::desktop::BRAND_GAP;
-
-    let Some(renderer) = renderer() else {
-        return Ok(());
-    };
-    let (_dir, mut harness) = opened(
-        WorkTab::Archive,
-        Language::German,
-        [2560.0, 1080.0],
-        renderer,
-    )?;
-    for density in [
-        ControlDensity::Comfortable,
-        ControlDensity::Compact,
-        ControlDensity::Touch,
-    ] {
-        if density == ControlDensity::Touch {
-            crate::waiting::start_touch(&harness);
+    for language in Language::ALL {
+        let Some(renderer) = super::renderer() else {
+            return Ok(());
+        };
+        let (_dir, mut harness) = super::opened(WorkTab::Archive, language, WIDE, renderer)?;
+        for density in [
+            ControlDensity::Comfortable,
+            ControlDensity::Compact,
+            ControlDensity::Touch,
+        ] {
+            if density == ControlDensity::Touch {
+                crate::waiting::start_touch(&harness);
+            }
+            harness.state_mut().set_appearance(Appearance {
+                density,
+                ..Appearance::default()
+            });
+            harness.run_steps(4);
+            check_header(&harness, language, density)?;
         }
-        harness.state_mut().set_appearance(Appearance {
-            density,
-            ..Appearance::default()
-        });
-        harness.run_steps(4);
-        let name = harness.get_by_role_and_label(Role::Label, "P4KX").rect();
-        let textures = harness.ctx.tex_manager();
-        let manager = textures.read();
-        let mark = harness
-            .output()
-            .shapes
-            .iter()
-            .find(|clip| {
-                manager
-                    .meta(clip.shape.texture_id())
-                    .is_some_and(|meta| meta.name == "logo-mark")
-            })
-            .ok_or("missing product mark")?
-            .shape
-            .visual_bounding_rect();
-        let gap = name.left() - mark.right();
-        assert!(
-            (gap - BRAND_GAP).abs() < 0.5,
-            "{density:?} gap {gap} between {mark:?} and {name:?}"
-        );
     }
+    Ok(())
+}
+
+fn check_header(
+    harness: &Harness<'_, Model>,
+    language: Language,
+    density: ControlDensity,
+) -> TestResult {
+    use p4kx_gui::theme::desktop::{BRAND_GAP, BRAND_MARK};
+
+    let regions = ui::regions(&harness.ctx);
+    let tabs = regions.tabs.ok_or("navigation")?;
+    assert!(
+        regions.header.ok_or("header")?.contains_rect(tabs) && regions.header_build,
+        "{language:?} {density:?} navigation outside header: {tabs:?}"
+    );
+    check_icons(harness, language)?;
+    let name = harness.get_by_role_and_label(Role::Label, "P4KX").rect();
+    let textures = harness.ctx.tex_manager();
+    let manager = textures.read();
+    let mark = harness
+        .output()
+        .shapes
+        .iter()
+        .find(|clip| {
+            manager
+                .meta(clip.shape.texture_id())
+                .is_some_and(|meta| meta.name == "logo-mark")
+        })
+        .ok_or("missing product mark")?
+        .shape
+        .visual_bounding_rect();
+    assert!(
+        (mark.width() - BRAND_MARK).abs() < 0.5,
+        "{density:?} mark {mark:?}"
+    );
+    let gap = name.left() - mark.right();
+    assert!(
+        (gap - BRAND_GAP).abs() < 0.5,
+        "{density:?} gap {gap} between {mark:?} and {name:?}"
+    );
+
     Ok(())
 }

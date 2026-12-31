@@ -22,7 +22,7 @@ fn command_reservation(
     current: WorkTab,
     headings: &[String],
 ) -> Option<f32> {
-    if !ink::branded() || (ui.spacing().item_spacing.x - BRAND_GAP).abs() > f32::EPSILON {
+    if !ink::branded() {
         return None;
     }
     let remaining = ui.available_width() - tabs.width(ui, current);
@@ -69,7 +69,9 @@ pub(super) fn show<R>(
             .map_or_else(String::new, |browser| {
                 status::build_label(model.texts(), browser.archive_index().build_of_archive())
             });
-        let content = NavigationHeader::new(title, &build).mark(indicator::mark(ui));
+        let content = NavigationHeader::new(title, &build)
+            .mark(indicator::mark(ui))
+            .mark_gap(BRAND_GAP);
         let result = panel.frame(Frame::NONE).show(ui, |ui| {
             let (event, action) =
                 content.show(ui, tabs.bar(), current, reserved, |ui| commands(ui, model));

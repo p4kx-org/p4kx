@@ -120,7 +120,7 @@ bisherigen Freigaben, Sicherheitsvorgaben und Release-Regeln unberührt.
 
 ## Abgleich mit der Gestaltung
 
-Flieder UI 0.10.0 liefert über `Palette::brand` die Grundgestaltung.
+Flieder UI 0.11.2 liefert über `Palette::brand` die Grundgestaltung.
 `system::Settings` und `ViewTheme::apply` bestimmen den wirksamen Fensterstil.
 Die [Übersicht der 52 Integrationspunkte](flieder-integration.md) ordnet
 Bedienelemente, Produktzustand und Prüfungen einander zu.
@@ -151,9 +151,9 @@ und britisch-englischen Beschriftungen.
 
 Im Flieder-Profil stehen die Produktmarke und das Menü auf der Kopffläche.
 Die Build-Angabe wechselt bei Platzmangel in die Statusleiste. Die Reiter stehen
-bei komfortabler Dichte im Kopf, wenn ihre gemessene Breite hineinpasst.
-Kompakt und Touch halten mit einer eigenen Reiterzeile den Abstand von acht
-Punkten zwischen Bild- und Wortmarke ein. In der eigenen Zeile bleibt
+in allen drei Dichten im Kopf, wenn ihre gemessene Breite hineinpasst.
+Zwischen dem 32 Punkte breiten Zeichen und der Wortmarke liegen acht
+Punkte. Bei Platzmangel erhalten die Reiter eine eigene Zeile. Dort bleibt
 der aktive Reiter beim Wechsel sichtbar. Jeder Arbeitsbereich hat ein
 eigenes Tabler-Symbol und einen übersetzten Namen. Bei einer einzelnen
 DataForge-Datei behalten die verfügbaren Reiter ihre Zuordnung.
@@ -172,6 +172,8 @@ Bei wenig Platz wechselt die Auswahl in Durchsuchen, Vergleich, Entities,
 Sounds und UI zur Detailansicht. **Zurück zur Liste** und **Details anzeigen**
 wechseln nur die Ansicht. Suchtext, Auswahl und offene Eingaben bleiben im
 Produktmodell. Ohne Auswahl ist **Details anzeigen** deaktiviert.
+In der schmalen Entity-Vorschau rückt die Zurück-Schaltfläche beim Öffnen
+an den oberen Rand des Arbeitsbereichs. Danach lässt sich die Ansicht frei scrollen.
 Die Rückkehr setzt den Fokus auf den Auslöser, sofern er noch verfügbar ist.
 Unter 840 verfügbaren Punkten verwendet Flieder einen Bereich.
 Die Mindestgröße des Fensters bleibt 640 × 400.
