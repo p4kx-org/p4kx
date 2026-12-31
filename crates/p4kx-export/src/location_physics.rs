@@ -6,7 +6,7 @@ use std::sync::{Arc, OnceLock};
 use p4kx_extraction::model::{
     SocLocationPhysics, SocPhysicsDeclaration, SocPhysicsKind, SocSourceValue,
 };
-use p4kx_extraction::{EvidenceMode, PathKeys, SourceUse};
+use p4kx_extraction::{EvidenceMode, PathIndex, PathKeys, SourceUse};
 
 use crate::catalog_read::authored_xml_tree;
 use crate::catalog_read::original::{EntryRead, EntrySourceXml, EntryXml};
@@ -84,9 +84,8 @@ pub(crate) fn read(
     {
         return Ok(GridRead::Absent);
     }
-    let keys = root_keys.get_or_init(|| PathKeys::new(files.archive));
-    let inner = PathKeys::new(files.container);
-    let paths = [inner.index(files.container), keys.index(files.archive)];
+    let root = PathIndex::cached(files.archive, root_keys);
+    let paths = [PathIndex::new(files.container), root];
     let directories = Directories {
         paths: &paths,
         local_proof: match xml.sources().evidence_mode() {

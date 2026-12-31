@@ -120,8 +120,8 @@ fn only_one_catalog_runs_at_a_time() -> TestResult {
     building(&mut model)?;
     let second = model.start_catalog(out.join("second.json"), || {});
     let available = model.catalog_available();
-    model.stop_catalog();
-    drop(hold);
+    cataloging::stop_while_blocked(&mut model, hold)?;
+    assert!(matches!(ended(&mut model)?, CatalogExportStatus::Cancelled));
 
     assert!(first, "the first starts");
     assert!(!available, "not offered while one runs");

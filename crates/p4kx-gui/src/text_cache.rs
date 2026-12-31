@@ -93,7 +93,7 @@ impl TextCache {
         let archive = index
             .entries_archive()
             .map_err(|error| unreadable(&error))?;
-        let indexed = match LocalizationEntry::read(archive, language) {
+        let indexed = match LocalizationEntry::read_serial(archive, language) {
             Ok(entry) => Some(
                 IndexedRecordLocalization::try_new(entry).map_err(|error| unreadable(&error))?,
             ),

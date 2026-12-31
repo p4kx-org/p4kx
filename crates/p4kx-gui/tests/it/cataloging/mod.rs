@@ -14,11 +14,15 @@ use crate::waiting::wait_polling;
 use std::error::Error;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::mpsc;
+use std::thread;
+use std::time::Duration;
 
 use p4kx_export::Language as TextLanguage;
 use p4kx_extraction::ProvenanceMode;
 use p4kx_gui::{
-    CatalogExport, CatalogExportOptions, CatalogExportStage, CatalogExportStatus, Language, Model,
+    CatalogExport, CatalogExportOptions, CatalogExportStage, CatalogExportStatus, Hold, Language,
+    Model,
 };
 use p4kx_testkit::{
     ArchiveBuilder, DataForgeBuilder, GlobalIniBuilder, TestEntry, TestInstance, TestRecord,
@@ -244,6 +248,22 @@ pub(crate) fn building(model: &mut Model) -> TestResult {
             )
         })
     })
+}
+
+/// Releases the worker after shutdown returns or the deadline expires.
+pub(crate) fn stop_while_blocked(model: &mut Model, hold: Hold) -> TestResult {
+    const DEADLINE: Duration = Duration::from_secs(5);
+    let (stopped, wait) = mpsc::channel();
+    let release = thread::spawn(move || {
+        let stopped_before_release = wait.recv_timeout(DEADLINE);
+        drop(hold);
+        stopped_before_release
+    });
+    model.stop_catalog();
+    let sent = stopped.send(());
+    release.join().map_err(|_| "catalog release panicked")??;
+    sent?;
+    Ok(())
 }
 
 /// Polls `model` until `done` holds.

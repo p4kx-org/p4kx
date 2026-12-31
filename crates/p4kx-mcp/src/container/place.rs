@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use p4kx_extraction::{Archive, Entry, EntryTree, PathIndex, PathKeys};
+use p4kx_extraction::{Archive, Entry, EntryTree, PathIndex};
 
 use super::{Inner, SEPARATOR};
 use crate::archives::Opened;
@@ -31,7 +31,7 @@ impl Place<'_> {
     pub(crate) fn tree(&self) -> &EntryTree {
         match self {
             Self::Main(opened) => opened.tree(),
-            Self::Inner(inner) => inner.tree.get_or_init(|| EntryTree::build(&inner.archive)),
+            Self::Inner(inner) => EntryTree::cached(&inner.archive, &inner.tree),
         }
     }
 
@@ -39,10 +39,7 @@ impl Place<'_> {
     pub(crate) fn index(&self) -> PathIndex<'_> {
         match self {
             Self::Main(opened) => opened.index(),
-            Self::Inner(inner) => inner
-                .keys
-                .get_or_init(|| PathKeys::new(&inner.archive))
-                .index(&inner.archive),
+            Self::Inner(inner) => PathIndex::cached(&inner.archive, &inner.keys),
         }
     }
 

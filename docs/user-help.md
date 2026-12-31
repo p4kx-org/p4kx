@@ -329,9 +329,11 @@ for plain JSON. The dialog normalizes `foo.zst` to `foo.json.zst` and removes a 
 `.json` suffix. It rejects `.gz` and the open Archive as a destination. A successful
 export replaces an existing destination file. The summary reports stored and decoded sizes.
 
-The catalog is created in the background with a progress window; DataForge already read for the
-Record tree, a Query or a Record export is reused, and the other way round. **Cancel** stops it at once and writes no file; an
-existing file stays as it was. The summary shows export health separately from each kind's selection
+The progress window tracks the background export. The catalog shares the DataForge cache
+with the Record tree, Queries and Record exports. **Cancel** releases the window immediately
+while the catalog is being prepared. If writing has started, the window waits for the writer
+to finish cleaning up. A cancelled export leaves an existing file unchanged.
+The summary shows export health separately from each kind's selection
 scope, then the entities written, the Records left out as development leftovers, per language the texts resolved,
 missing and placeholders, the file and its size. The size notices compare stored and decoded bytes
 with reference thresholds. A read/projection failure or a source warning that makes the export incomplete refuses

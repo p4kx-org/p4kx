@@ -3,6 +3,7 @@
 
 use std::cmp::Ordering;
 use std::ops::Range;
+use std::sync::OnceLock;
 
 use p4kx_archive::{Archive, Entry};
 use rayon::slice::ParallelSliceMut;
@@ -90,17 +91,37 @@ pub struct EntryTree {
     files: Vec<u32>,
 }
 
+#[derive(Clone, Copy)]
+enum TreeBuild {
+    Shared,
+    Standalone,
+}
+
 impl EntryTree {
+    /// Builds one shared tree without scheduling work from inside its initialiser.
+    #[must_use]
+    pub fn cached<'a>(archive: &Archive, cache: &'a OnceLock<Self>) -> &'a Self {
+        cache.get_or_init(|| Self::ordered(archive, TreeBuild::Shared))
+    }
+
     /// Builds the tree of `archive`; this sorts every Entry and belongs on a background thread
     /// for large Archives.
     #[must_use]
     pub fn build(archive: &Archive) -> Self {
+        Self::ordered(archive, TreeBuild::Standalone)
+    }
+
+    fn ordered(archive: &Archive, build: TreeBuild) -> Self {
         let entries = archive.entries();
         let mut by_path: Vec<u32> = (0..entries.len())
             .filter_map(|position| u32::try_from(position).ok())
             .collect();
         let path = |position: u32| entries.get(position as usize).map_or("", Entry::path);
-        by_path.par_sort_unstable_by(|&a, &b| compare_paths(path(a), path(b)));
+        let compare = |&a: &u32, &b: &u32| compare_paths(path(a), path(b));
+        match build {
+            TreeBuild::Shared => by_path.sort_unstable_by(compare),
+            TreeBuild::Standalone => by_path.par_sort_unstable_by(compare),
+        }
         let mut builder = Builder::default();
         for (id, &position) in by_path.iter().enumerate() {
             builder.add(path(position), u32::try_from(id).unwrap_or(u32::MAX));

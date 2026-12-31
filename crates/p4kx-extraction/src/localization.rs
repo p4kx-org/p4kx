@@ -49,6 +49,23 @@ impl LocalizationEntry {
         Self::read_with_limits(archive, language, LocalizationLimits::UNLIMITED)
     }
 
+    /// Reads one language without joining the worker pool inside a shared cache initialiser.
+    ///
+    /// # Errors
+    /// Returns the same errors as [`Self::read`].
+    pub fn read_serial(
+        archive: &Archive,
+        language: Language,
+    ) -> Result<Self, LocalizationLoadError> {
+        let wanted = language.global_ini_path();
+        let entry = archive
+            .entries()
+            .iter()
+            .find(|entry| same_entry_path(entry.path(), wanted))
+            .ok_or(LocalizationLoadError::Missing { language })?;
+        Self::read_entry_with_limits(archive, language, entry, LocalizationLimits::UNLIMITED)
+    }
+
     /// Reads the language Entry with the caller's limits, retained for subsequent indexing.
     ///
     /// # Errors

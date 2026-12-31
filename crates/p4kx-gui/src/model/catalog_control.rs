@@ -129,8 +129,7 @@ impl Model {
             .map_or_else(Pause::default, Pause::at)
     }
 
-    /// Makes the next P4KX catalog wait once it started building, until the returned hold is
-    /// dropped or the catalog is cancelled.
+    /// Blocks the next catalog build until the hold is dropped, even on cancellation.
     #[cfg(feature = "test-hooks")]
     pub fn hold_catalog(&mut self) -> crate::Hold {
         let (hold, gate) = crate::hold::Hold::new();
@@ -169,7 +168,7 @@ impl Model {
         }
     }
 
-    /// Cancels the running P4KX catalog and waits until it ended.
+    /// Cancels the catalog and waits for cleanup only if output has started.
     pub fn stop_catalog(&mut self) {
         if let Some(run) = &mut self.catalog.run {
             run.stop();

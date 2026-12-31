@@ -9,7 +9,8 @@ use crate::cataloging;
 use std::error::Error;
 use std::fs;
 use std::path::Path;
-use std::time::UNIX_EPOCH;
+use std::sync::mpsc::{self, RecvTimeoutError};
+use std::time::{Duration, UNIX_EPOCH};
 
 use cataloging::{TestResult, building, ended, files_in, makers, opened, unreadable};
 use p4kx_export::{BasetoolCatalogOptions, CatalogFile, write_basetool_catalog_file};
@@ -111,23 +112,36 @@ fn the_dataforge_read_for_another_catalog_is_reused() -> TestResult {
 
 #[test]
 fn cancelling_while_the_catalog_is_built_keeps_the_existing_file() -> TestResult {
+    const DEADLINE: Duration = Duration::from_secs(5);
     let (_dir, mut model, out) = opened(&makers())?;
     let file = out.join(BASETOOL_CATALOG_FILE);
     fs::write(&file, PRECEDING)?;
     let hold = model.hold_catalog();
 
-    model.start_basetool_catalog(file.clone(), || {});
+    let (wake, worker) = mpsc::channel::<()>();
+    model.start_basetool_catalog(file.clone(), move || wake.send(()).expect("wake receiver"));
     building(&mut model)?;
     let available = model.catalog_available();
     let other = model.start_catalog(out.join("other.json"), || {});
     model.cancel_catalog();
-    let status = ended(&mut model)?;
-    let cancelled = matches!(status, CatalogExportStatus::Cancelled);
+    assert!(
+        model.poll_catalog(),
+        "cancel ends a blocked build on the next poll"
+    );
+    let cancelled = matches!(ended(&mut model)?, CatalogExportStatus::Cancelled);
+    model.close_catalog();
+    assert!(model.catalog_available());
+    assert_eq!(fs::read(&file)?, PRECEDING);
+    fs::write(&file, "replacement")?;
     drop(hold);
+    assert_eq!(
+        worker.recv_timeout(DEADLINE),
+        Err(RecvTimeoutError::Disconnected)
+    );
 
     assert!(cancelled, "cancelled");
     assert!(!available && !other, "no second catalog while one runs");
-    assert_eq!(fs::read(&file)?, PRECEDING, "the file is untouched");
+    assert_eq!(fs::read(&file)?, b"replacement", "no late overwrite");
     assert_eq!(files_in(&out)?, [BASETOOL_CATALOG_FILE], "no partial file");
     Ok(())
 }

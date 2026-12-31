@@ -42,6 +42,9 @@ fn the_global_ini_of_a_language_is_read_and_resolves_keys() -> TestResult {
             .entry(TestEntry::zstd("Data/LOCALIZATION/English/global.ini", english()).encrypted()),
     )?;
     let entry = LocalizationEntry::read(&archive, Language::English)?;
+    let serial = LocalizationEntry::read_serial(&archive, Language::English)?;
+    assert_eq!(serial.path(), entry.path());
+    assert_eq!(serial.text().text(), entry.text().text());
     assert_eq!(entry.language(), Language::English, "language");
     assert_eq!(
         entry.path(),

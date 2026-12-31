@@ -4,6 +4,7 @@
 //! The folder tree of an Archive that the GUI and the MCP server list folders from.
 
 use std::error::Error;
+use std::sync::OnceLock;
 
 use p4kx_extraction::{Archive, Entry, EntryTree, FolderId};
 use p4kx_testkit::{ArchiveBuilder, TestEntry};
@@ -102,6 +103,15 @@ fn a_folder_holds_its_subfolders_by_name_and_its_own_entries_in_path_order() -> 
 fn entry_ids_follow_path_order_ignoring_case_and_separator_kind() -> TestResult {
     let (_folder, archive) = open(&["b\\x", "A/y", "a\\z", "B/w"])?;
     let tree = EntryTree::build(&archive);
+    let cache = OnceLock::new();
+    let shared = EntryTree::cached(&archive, &cache);
+    assert!(
+        std::ptr::eq(shared, EntryTree::cached(&archive, &cache)),
+        "one shared tree"
+    );
+    for id in 0..4 {
+        assert_eq!(shared.position(id), tree.position(id), "same Entry at {id}");
+    }
     let paths: Vec<&str> = (0..4)
         .filter_map(|id| tree.entry(&archive, id))
         .map(Entry::path)

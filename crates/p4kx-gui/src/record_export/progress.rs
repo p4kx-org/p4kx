@@ -3,7 +3,7 @@
 
 use std::sync::atomic::{AtomicU8, AtomicUsize, Ordering};
 
-use crate::read_gate::ReadGate;
+use crate::preparation_gate::PreparationGate;
 
 /// The step a running Record export is at.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -32,13 +32,13 @@ pub(super) struct Shared {
     stage: AtomicU8,
     pub(super) done: AtomicUsize,
     pub(super) total: AtomicUsize,
-    gate: ReadGate,
+    gate: PreparationGate,
 }
 
 impl Shared {
     /// Ends the reading of DataForge; returns `false` when the run was given up meanwhile.
     pub(super) fn leave_reading(&self) -> bool {
-        self.gate.leave_reading()
+        self.gate.finish_preparation()
     }
 
     /// Gives the run up while it still reads DataForge; returns whether it was given up.
