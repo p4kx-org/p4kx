@@ -1,7 +1,7 @@
 # The P4KX logo
 
-Data brackets around an X, in theme colours only (ADR-0075). The drawing is the reference; scale
-it, never redraw it.
+Keep the data brackets and X from ADR-0075 at their original proportions.
+[ADR-0426](../adr/0426-product-mark-colours.md) fixes the colours across all profiles.
 
 Files: [`p4kx-logo.svg`](p4kx-logo.svg) (tile), [`p4kx-mark.svg`](p4kx-mark.svg) (mark),
 [`p4kx-logo.png`](p4kx-logo.png) (tile, 512 px), [`p4kx-social-preview.png`](p4kx-social-preview.png)
@@ -14,11 +14,11 @@ A 130 x 130 unit square. `p4kx_gui::theme::logo` rasterises exactly this.
 
 | Part | Drawing | Colour |
 | --- | --- | --- |
-| Tile | rounded square, `rx` 24 | `BRAND_TILE` `#0F0F0F` |
+| Tile | rounded square, `rx` 24 | `BRAND_TILE` `#3C1F66` |
 | Left bracket | `M42,30 H28 V100 H42`, stroke 9, mitred joins, no fill | `WHITE` `#FFFFFF` |
 | Right bracket | `M88,30 H102 V100 H88`, stroke 9, mitred joins, no fill | `WHITE` `#FFFFFF` |
-| X, back stroke | line (50,42) to (80,88), stroke 11, round caps | `ACCENT_DARK` `#C45C00` |
-| X, front stroke | line (80,42) to (50,88), stroke 11, round caps, on top | `PRIMARY` `#E77E23` |
+| X, back stroke | line (50,42) to (80,88), stroke 11, round caps | `BRAND_CROSS` `#B2EC5E` |
+| X, front stroke | line (80,42) to (50,88), stroke 11, round caps, on top | `BRAND_CROSS` `#B2EC5E` |
 
 The mark is the same drawing without the tile, on a transparent ground. The tile is the icon.
 
@@ -26,7 +26,8 @@ The mark is the same drawing without the tile, on a transparent ground. The tile
 
 - **Tile:** window and taskbar icon, executables, installer, the README, avatars. It keeps the
   logo legible on a light or a dark ground.
-- **Mark:** the header (32 px, before the wordmark with an 8 px gap), on dark grounds.
+- **Header** — use the transparent mark on dark surfaces and the tile on light surfaces.
+  Both measure 32 points and leave 8 points before the wordmark.
 - **Minimum size:** tile 16 px, mark 24 px.
 - **Clear space:** at least the length of one bracket arm (14 units, about 11% of the side) on
   every side of the drawing.
@@ -36,7 +37,6 @@ The mark is the same drawing without the tile, on a transparent ground. The tile
 - Recolour any stroke, or use a colour that is not a `p4kx_gui::theme::palette` constant.
 - Put the mark on a light ground; the white brackets vanish.
 - Stretch, rotate, outline, shadow or animate the logo, or change the stroke widths.
-- Swap the two strokes of the X: the orange one is in front.
 - Draw the tile without its rounded corners.
 
 ## Project page and guides
@@ -61,10 +61,15 @@ The `.ico` and the PNG files are generated from the geometry and committed:
 
 ```powershell
 $env:P4KX_WRITE_LOGO_ASSETS = '1'
-cargo test -p p4kx-gui --test it logo::
+try {
+    cargo test --locked -p p4kx-gui --test it -- logo:: linux_platform::the_icon_set_is_the_rasterised_logo_at_every_size
+} finally {
+    Remove-Item Env:P4KX_WRITE_LOGO_ASSETS
+}
 ```
 
-The test writes the files and then checks the `.ico` and the 512 px PNG against the geometry. The
-social images need a graphics adapter. Their tests verify dimensions, clear space and ground. The SVG files are edited by hand; a test builds the expected
-paths and strokes from the constants of `p4kx_gui::theme::logo` and compares them, and the colours,
-with the files.
+The tests compare the Windows icon, PNG files and Linux icon set with the reference
+geometry. Edit the two design SVGs by hand and check their paths and colours against
+`p4kx_gui::theme::logo`. The social images require a graphics adapter. Their tests
+check the mark, dimensions, clear space and background. Refresh the profile screenshots
+and rebuild both [guide editions](../guide/README.md) when the artwork changes.

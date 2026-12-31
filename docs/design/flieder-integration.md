@@ -1,6 +1,6 @@
 # Flieder UI im P4KX-Fenster
 
-P4KX bindet `flieder-egui =0.11.2` mit `fluent`, `icons` und `noto-sans` ein.
+P4KX bindet `flieder-egui =0.11.3` mit `fluent`, `icons` und `noto-sans` ein.
 Die Bibliothek stellt die Bedienelemente bereit. P4KX liefert Daten,
 Befehle, Texte und die Anbindung an das Betriebssystem. Die Tabelle nennt
 für jeden Prüfpunkt einen konkreten Einsatz im [Fenster](../../crates/p4kx-gui/src/).
@@ -33,7 +33,9 @@ vollständigen Namen des Arbeitsbereichs.
 Beschriftungen für Wechsel und Rückkehr. Für Entities richtet
 `InspectorPlacement::Top` die Rückkehr beim Öffnen einmal oben aus.
 Die übrigen Arbeitsbereiche verwenden `InspectorPlacement::Reveal`.
-Auswahl und Entwürfe hält P4KX.
+Auswahl und Entwürfe hält P4KX. Der Entity-Baum behält seinen Zustand und
+die Schlüssel seiner Zeilen. Flieder gibt dem Baum den Tastaturfokus zurück
+und richtet die aktive Zeile an ihrer Position vor dem Öffnen aus.
 
 ## Bedienelemente
 

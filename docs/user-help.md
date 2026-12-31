@@ -548,6 +548,8 @@ encryption marker for the game's source inputs.
   **Entities**, **Sounds**, **Characters** and **UI**. The tab bar scrolls horizontally
   to keep the active tab visible. In very narrow spaces, **Workspace** opens a list of tabs. In the **Entities** tree, press
   Shift+F10 and choose **Record path** to copy the path or select that Entity.
+  In a narrow window, **Back to list** returns to the same Entity at its original
+  position. Use the arrow keys to move to another Entity.
 - In Text, Hex and XML previews, focus **Scroll line horizontally** and use Left, Right,
   Home or End. The two sides of a line comparison scroll horizontally independently.
 - The sidebar lists the detected Channels

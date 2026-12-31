@@ -64,7 +64,7 @@ fn bracket(points: [(f32, f32); 4]) -> String {
     )
 }
 
-fn cross(ends: [(f32, f32); 2], colour: Color32) -> String {
+fn cross(ends: [(f32, f32); 2]) -> String {
     let [from, to] = ends;
     format!(
         r#"x1="{}" y1="{}" x2="{}" y2="{}" stroke="{}" stroke-width="{}" stroke-linecap="round""#,
@@ -72,7 +72,7 @@ fn cross(ends: [(f32, f32); 2], colour: Color32) -> String {
         from.1,
         to.0,
         to.1,
-        hex(colour),
+        hex(palette::BRAND_CROSS),
         logo::CROSS_WIDTH
     )
 }
@@ -81,18 +81,14 @@ fn mark_geometry() -> [String; 4] {
     [
         bracket(logo::LEFT_BRACKET),
         bracket(logo::RIGHT_BRACKET),
-        cross(logo::BACK_STROKE, palette::ACCENT_DARK),
-        cross(logo::FRONT_STROKE, palette::PRIMARY),
+        cross(logo::BACK_STROKE),
+        cross(logo::FRONT_STROKE),
     ]
 }
 
 #[test]
 fn the_svg_files_carry_the_geometry_and_only_theme_colours() -> TestResult {
-    let drawing = BTreeSet::from([
-        hex(palette::WHITE),
-        hex(palette::ACCENT_DARK),
-        hex(palette::PRIMARY),
-    ]);
+    let drawing = BTreeSet::from([hex(palette::WHITE), hex(palette::BRAND_CROSS)]);
     let tile = std::fs::read_to_string(design("p4kx-logo.svg"))?;
     let mark = std::fs::read_to_string(design("p4kx-mark.svg"))?;
 
@@ -213,11 +209,11 @@ fn the_committed_icon_and_png_are_the_rasterised_geometry() -> TestResult {
 #[test]
 fn the_icon_is_legible_at_sixteen_pixels() {
     let small = logo::rgba(Variant::Tile, 16);
-    let lit = small
-        .as_chunks::<4>()
-        .0
+    let pixels = small.as_chunks::<4>().0;
+    assert!(pixels.contains(&palette::BRAND_CROSS.to_array()), "solid X");
+    let lit = pixels
         .iter()
-        .filter(|pixel| pixel[0] > 0xC0 && pixel[3] == 255)
+        .filter(|pixel| pixel[1] > 0xC0 && pixel[3] == 255)
         .count();
 
     assert!(lit >= 20, "bright pixels of the drawing: {lit}");
@@ -270,20 +266,15 @@ fn the_header_shows_the_mark_before_the_wordmark() -> TestResult {
         .get_by_role_and_label(egui::accesskit::Role::Label, "P4KX")
         .rect();
     let image = harness.render()?;
-    let white = [
-        palette::WHITE.r(),
-        palette::WHITE.g(),
-        palette::WHITE.b(),
-        255,
-    ];
     let coordinate = |value: u32| f32::from(u16::try_from(value).unwrap_or(u16::MAX));
-    let mark_lit = image.enumerate_pixels().any(|(x, y, pixel)| {
-        pixel.0 == white && coordinate(x) < wordmark.min.x && coordinate(y) < HEADER_HEIGHT
-    });
-    assert!(
-        mark_lit,
-        "white bracket pixels in the header, left of the wordmark"
-    );
+    for (part, colour) in [("brackets", palette::WHITE), ("X", palette::BRAND_CROSS)] {
+        let visible = image.enumerate_pixels().any(|(x, y, pixel)| {
+            pixel.0 == colour.to_array()
+                && coordinate(x) < wordmark.min.x
+                && coordinate(y) < HEADER_HEIGHT
+        });
+        assert!(visible, "{part} in the header, left of the wordmark");
+    }
     if let Some(folder) = std::env::var_os("P4KX_RENDER_DIR").map(PathBuf::from) {
         save(
             &folder.join("header-logo.png"),

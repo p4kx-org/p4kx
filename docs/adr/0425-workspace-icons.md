@@ -4,7 +4,7 @@
 
 ## Decision
 
-Use the published Flieder UI 0.11.2 packages with the native `icons`,
+Use the published Flieder UI 0.11.3 packages with the native `icons`,
 `fluent` and `noto-sans` features. Assign one Tabler role per WorkTab.
 Retain the translated names, language-independent identifiers and the
 P4KX product mark. Include the icon licence in the generated notices.
