@@ -199,21 +199,16 @@ fn the_buttons_of_the_search_and_localization_tabs_show_without_scrolling_at_the
     Ok(())
 }
 
+const WIDE: [f32; 2] = [2560.0, 1080.0];
+
 #[test]
-fn the_wide_header_keeps_the_build_and_navigation_together() -> TestResult {
+fn the_wide_header_switches_to_a_separate_row_at_minimum_width() -> TestResult {
     for language in Language::ALL {
         let Some(renderer) = renderer() else {
             return Ok(());
         };
-        let (_dir, mut harness) = opened(WorkTab::Archive, language, [2560.0, 1080.0], renderer)?;
+        let (_dir, mut harness) = opened(WorkTab::Archive, language, WIDE, renderer)?;
         let regions = ui::regions(&harness.ctx);
-        let tabs = regions.tabs.ok_or("navigation")?;
-        assert!(
-            regions.header.ok_or("header")?.contains_rect(tabs),
-            "inline navigation {tabs:?}"
-        );
-        assert!(regions.header_build, "build in header");
-        check_icons(&harness, language)?;
         let body = regions.list.ok_or("list")?;
         assert!(
             body.width() <= f32::from(flieder_egui::design::metrics::WORKSPACE_LIMIT),
@@ -273,50 +268,68 @@ fn check_icons(harness: &Harness<'_, Model>, language: Language) -> TestResult {
 
 #[test]
 fn the_wide_header_preserves_the_brand_gap_at_every_density() -> TestResult {
-    use p4kx_gui::theme::desktop::BRAND_GAP;
-
-    let Some(renderer) = renderer() else {
-        return Ok(());
-    };
-    let (_dir, mut harness) = opened(
-        WorkTab::Archive,
-        Language::German,
-        [2560.0, 1080.0],
-        renderer,
-    )?;
-    for density in [
-        ControlDensity::Comfortable,
-        ControlDensity::Compact,
-        ControlDensity::Touch,
-    ] {
-        if density == ControlDensity::Touch {
-            crate::waiting::start_touch(&harness);
+    for language in Language::ALL {
+        let Some(renderer) = renderer() else {
+            return Ok(());
+        };
+        let (_dir, mut harness) = opened(WorkTab::Archive, language, WIDE, renderer)?;
+        for density in [
+            ControlDensity::Comfortable,
+            ControlDensity::Compact,
+            ControlDensity::Touch,
+        ] {
+            if density == ControlDensity::Touch {
+                crate::waiting::start_touch(&harness);
+            }
+            harness.state_mut().set_appearance(Appearance {
+                density,
+                ..Appearance::default()
+            });
+            harness.run_steps(4);
+            check_header(&harness, language, density)?;
         }
-        harness.state_mut().set_appearance(Appearance {
-            density,
-            ..Appearance::default()
-        });
-        harness.run_steps(4);
-        let name = harness.get_by_role_and_label(Role::Label, "P4KX").rect();
-        let textures = harness.ctx.tex_manager();
-        let manager = textures.read();
-        let mark = harness
-            .output()
-            .shapes
-            .iter()
-            .find(|clip| {
-                manager
-                    .meta(clip.shape.texture_id())
-                    .is_some_and(|meta| meta.name == "logo-mark")
-            })
-            .ok_or("missing product mark")?
-            .shape
-            .visual_bounding_rect();
-        let gap = name.left() - mark.right();
-        assert!(
-            (gap - BRAND_GAP).abs() < 0.5,
-            "{density:?} gap {gap} between {mark:?} and {name:?}"
-        );
     }
+    Ok(())
+}
+
+fn check_header(
+    harness: &Harness<'_, Model>,
+    language: Language,
+    density: ControlDensity,
+) -> TestResult {
+    use p4kx_gui::theme::desktop::{BRAND_GAP, BRAND_MARK};
+
+    let regions = ui::regions(&harness.ctx);
+    let tabs = regions.tabs.ok_or("navigation")?;
+    assert!(
+        regions.header.ok_or("header")?.contains_rect(tabs) && regions.header_build,
+        "{language:?} {density:?} navigation outside header: {tabs:?}"
+    );
+    check_icons(harness, language)?;
+    let name = harness.get_by_role_and_label(Role::Label, "P4KX").rect();
+    let textures = harness.ctx.tex_manager();
+    let manager = textures.read();
+    let mark = harness
+        .output()
+        .shapes
+        .iter()
+        .find(|clip| {
+            manager
+                .meta(clip.shape.texture_id())
+                .is_some_and(|meta| meta.name == "logo-mark")
+        })
+        .ok_or("missing product mark")?
+        .shape
+        .visual_bounding_rect();
+    assert!(
+        (mark.width() - BRAND_MARK).abs() < 0.5,
+        "{density:?} mark {mark:?}"
+    );
+    let gap = name.left() - mark.right();
+    assert!(
+        (gap - BRAND_GAP).abs() < 0.5,
+        "{density:?} gap {gap} between {mark:?} and {name:?}"
+    );
+
     Ok(())
 }

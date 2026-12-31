@@ -249,13 +249,52 @@ fn a_replaced_port_that_is_hidden_shows_both_chips_in_its_row() -> TestResult {
 
 #[test]
 fn the_view_and_the_tree_fit_the_smallest_window() -> TestResult {
-    let Some(mut window) = entities_window(Language::BritishEnglish, [640.0, 400.0])? else {
-        return Ok(());
-    };
+    use egui::accesskit::Role;
+    use egui_kittest::kittest::Queryable;
+    use flieder_egui::design::metrics;
 
-    let image = rendered(&mut window, "assembly-small.png")?;
-
-    assert!(image.0 >= 640, "rendered");
-    assert!(window.report.passes() >= 1, "drawn");
+    for (language, back, name) in [
+        (
+            Language::BritishEnglish,
+            "Back to list",
+            "assembly-small.png",
+        ),
+        (
+            Language::German,
+            "Zurück zur Liste",
+            "assembly-small-de-DE.png",
+        ),
+    ] {
+        let Some(mut window) = entities_window(language, [640.0, 400.0])? else {
+            return Ok(());
+        };
+        let image = rendered(&mut window, name)?;
+        assert!(image.0 >= 640, "rendered");
+        assert!(window.report.passes() >= 1, "drawn");
+        let harness = &mut window.harness;
+        let regions = ui::regions(&harness.ctx);
+        let work = regions.work.ok_or("no workspace")?;
+        let button = harness.get_by_role_and_label(Role::Button, back);
+        let inset = f32::from(metrics::FOCUS_GAP + metrics::FOCUS_WIDTH);
+        assert!(button.is_focused(), "{language:?} focus on return");
+        assert!(
+            (button.rect().top() - inset - work.top()).abs() <= 1.0,
+            "{language:?} return at {:?} in {work:?}",
+            button.rect()
+        );
+        let canvas = harness.get_by_role(Role::Canvas).rect();
+        assert!(
+            work.contains_rect(canvas),
+            "{language:?} canvas {canvas:?} in {work:?}"
+        );
+        let room = regions.work_room.ok_or("no scroll area")?;
+        crate::waiting::scroll_workspace_to_end(harness, work, room);
+        harness.run_steps(3);
+        let moved = ui::regions(&harness.ctx).work_room.ok_or("scrolled area")?;
+        assert!(
+            moved.top() < room.top(),
+            "{language:?} keep manual scroll position"
+        );
+    }
     Ok(())
 }
