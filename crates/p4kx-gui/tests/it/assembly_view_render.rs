@@ -7,13 +7,17 @@
 //! The tests need a graphics adapter, a software one is enough, and return early without one.
 //! `P4KX_RENDER_DIR` names a folder the rendered windows are written to as PNG files.
 
-use crate::entity_picking::{TestResult, entries, listed, select};
-use crate::rendering::{BACKGROUND, Window, pixel, render_state, rendered, view_pixels};
-use crate::tagging::{archive, wait_until};
+use crate::entity_picking::{self, TestResult};
+use crate::rendering::{self, BACKGROUND, Window};
+use crate::tagging;
+use crate::waiting::{self, RunQuiet};
 
 use std::sync::Arc;
 
+use egui::Key;
+use egui::accesskit::Role;
 use egui_kittest::Harness;
+use egui_kittest::kittest::Queryable;
 use egui_kittest::wgpu::WgpuTestRenderer;
 use p4kx_gui::{
     AssemblyView, Language, LoadoutSession, Model, ViewerSupport, WorkTab, install_viewer, ui,
@@ -30,24 +34,24 @@ fn serial(model: &Model) -> Option<u64> {
 }
 
 fn built(window: &mut Window, before: Option<u64>) -> TestResult {
-    wait_until(&mut window.harness, |model| {
+    tagging::wait_until(&mut window.harness, |model| {
         view(model).is_some_and(|view| !view.is_building())
             && serial(model).is_some()
             && serial(model) != before
     })
 }
 
-pub(crate) fn entities_window(
+fn listed_window(
     language: Language,
     size: [f32; 2],
 ) -> Result<Option<Window>, Box<dyn std::error::Error>> {
-    let Some(state) = render_state() else {
+    let Some(state) = rendering::render_state() else {
         return Ok(None);
     };
     let report = install_viewer(&state)?;
     let renderer = WgpuTestRenderer::from_render_state(state.clone());
     let folder = tempfile::tempdir()?;
-    let path = archive(folder.path(), entries())?;
+    let path = tagging::archive(folder.path(), entity_picking::entries())?;
     let mut model = Model::new(language);
     model.set_viewer_support(ViewerSupport::Ready(Arc::clone(&report)));
     let mut harness = Harness::builder()
@@ -61,17 +65,26 @@ pub(crate) fn entities_window(
             model,
         );
     harness.state_mut().open(path, || {});
-    wait_until(&mut harness, |model| model.browser().is_some())?;
+    tagging::wait_until(&mut harness, |model| model.browser().is_some())?;
     harness.state_mut().set_work_tab(WorkTab::Entities);
     harness.run_steps(2);
-    wait_until(&mut harness, listed)?;
-    let mut window = Window {
+    tagging::wait_until(&mut harness, entity_picking::listed)?;
+    Ok(Some(Window {
         _folder: folder,
         harness,
         report,
         state,
+    }))
+}
+
+pub(crate) fn entities_window(
+    language: Language,
+    size: [f32; 2],
+) -> Result<Option<Window>, Box<dyn std::error::Error>> {
+    let Some(mut window) = listed_window(language, size)? else {
+        return Ok(None);
     };
-    select(&mut window.harness, "TEST_Ship")?;
+    entity_picking::select(&mut window.harness, "TEST_Ship")?;
     built(&mut window, None)?;
     Ok(Some(window))
 }
@@ -81,7 +94,7 @@ fn reddish(image: &(u32, u32, Vec<u8>), [left, top, right, bottom]: [u32; 4]) ->
     (top..bottom)
         .flat_map(|row| (left..right).map(move |column| (column, row)))
         .filter(|&(column, row)| {
-            let [red, green, blue] = pixel(data, *width, column, row);
+            let [red, green, blue] = rendering::pixel(data, *width, column, row);
             red > 60 && red > green.saturating_mul(2) && red > blue.saturating_mul(2)
         })
         .count()
@@ -97,12 +110,12 @@ fn the_ship_is_drawn_lit_in_the_colour_of_its_material() -> TestResult {
             return Ok(());
         };
 
-        let image = rendered(&mut window, name)?;
+        let image = rendering::rendered(&mut window, name)?;
 
-        let view @ [left, top, right, bottom] = view_pixels(&window.harness);
+        let view @ [left, top, right, bottom] = rendering::view_pixels(&window.harness);
         let (width, _, data) = &image;
         assert_eq!(
-            pixel(data, *width, left + 3, top + 3),
+            rendering::pixel(data, *width, left + 3, top + 3),
             BACKGROUND,
             "the empty corner is the inset background"
         );
@@ -119,7 +132,7 @@ fn shared_meshes_are_uploaded_once_and_drawn_as_instances() -> TestResult {
     let Some(mut window) = entities_window(Language::BritishEnglish, [1400.0, 900.0])? else {
         return Ok(());
     };
-    rendered(&mut window, "assembly-first.png")?;
+    rendering::rendered(&mut window, "assembly-first.png")?;
 
     let scene_meshes = window
         .harness
@@ -144,7 +157,7 @@ fn shared_meshes_are_uploaded_once_and_drawn_as_instances() -> TestResult {
 
     let passes = window.report.passes();
     for _ in 0..4 {
-        rendered(&mut window, "assembly-again.png")?;
+        rendering::rendered(&mut window, "assembly-again.png")?;
     }
     assert_eq!(
         window.report.passes(),
@@ -160,11 +173,11 @@ fn leaving_the_tab_frees_the_buffers_of_the_assembly() -> TestResult {
     let Some(mut window) = entities_window(Language::BritishEnglish, [1400.0, 900.0])? else {
         return Ok(());
     };
-    rendered(&mut window, "assembly-before-leaving.png")?;
+    rendering::rendered(&mut window, "assembly-before-leaving.png")?;
     assert!(window.report.holds_assembly(), "on the device while shown");
 
     window.harness.state_mut().set_work_tab(WorkTab::Archive);
-    rendered(&mut window, "assembly-left.png")?;
+    rendering::rendered(&mut window, "assembly-left.png")?;
 
     assert!(!window.report.holds_assembly(), "freed once not shown");
     assert_eq!(window.report.buffers(), 0, "no buffers are left");
@@ -176,7 +189,7 @@ fn hiding_a_branch_draws_fewer_instances_and_a_new_level_replaces_the_buffers() 
     let Some(mut window) = entities_window(Language::BritishEnglish, [1400.0, 900.0])? else {
         return Ok(());
     };
-    rendered(&mut window, "assembly-all.png")?;
+    rendering::rendered(&mut window, "assembly-all.png")?;
     let all = window.report.instances();
 
     window
@@ -187,7 +200,7 @@ fn hiding_a_branch_draws_fewer_instances_and_a_new_level_replaces_the_buffers() 
         .ok_or("no Loadout")?
         .assembly_mut()
         .set_hidden("hardpoint_relay", true);
-    rendered(&mut window, "assembly-hidden.png")?;
+    rendering::rendered(&mut window, "assembly-hidden.png")?;
     assert!(
         window.report.instances() < all,
         "the hidden part is not drawn"
@@ -203,7 +216,7 @@ fn hiding_a_branch_draws_fewer_instances_and_a_new_level_replaces_the_buffers() 
         .assembly_mut()
         .set_lod(0);
     built(&mut window, before)?;
-    rendered(&mut window, "assembly-lod0.png")?;
+    rendering::rendered(&mut window, "assembly-lod0.png")?;
     assert_eq!(window.report.uploads(), 2, "the new scene was uploaded");
     assert_eq!(window.report.buffers(), 3, "the old buffers were destroyed");
     assert_eq!(
@@ -232,7 +245,7 @@ fn a_replaced_port_that_is_hidden_shows_both_chips_in_its_row() -> TestResult {
         .set_hidden("hardpoint_weapon_nose", true);
     built(&mut window, before)?;
 
-    let image = rendered(&mut window, "assembly-replaced-hidden.png")?;
+    let image = rendering::rendered(&mut window, "assembly-replaced-hidden.png")?;
 
     assert!(image.0 >= 1400, "rendered");
     assert!(
@@ -247,10 +260,28 @@ fn a_replaced_port_that_is_hidden_shows_both_chips_in_its_row() -> TestResult {
     Ok(())
 }
 
+fn open_ship(window: &mut Window) -> Result<f32, Box<dyn std::error::Error>> {
+    let harness = &mut window.harness;
+    harness.run_quiet();
+    harness.get_by_role(Role::Tree).focus();
+    harness.key_press(Key::End);
+    harness.run_quiet();
+    let row = harness.get_by_role_and_label(Role::TreeItem, "TEST_Ship");
+    assert!(row.is_focused(), "the ship has keyboard focus");
+    let work = ui::regions(&harness.ctx).work.ok_or("no workspace")?;
+    assert!(
+        work.contains_rect(row.rect()),
+        "visible ship before opening"
+    );
+    let position = row.rect().center().y;
+    harness.key_press(Key::Enter);
+    tagging::wait_until(harness, entity_picking::resolved)?;
+    built(window, None)?;
+    Ok(position)
+}
+
 #[test]
 fn the_view_and_the_tree_fit_the_smallest_window() -> TestResult {
-    use egui::accesskit::Role;
-    use egui_kittest::kittest::Queryable;
     use flieder_egui::design::metrics;
 
     for (language, back, name) in [
@@ -265,10 +296,16 @@ fn the_view_and_the_tree_fit_the_smallest_window() -> TestResult {
             "assembly-small-de-DE.png",
         ),
     ] {
-        let Some(mut window) = entities_window(language, [640.0, 400.0])? else {
+        let Some(mut window) = listed_window(language, [640.0, 400.0])? else {
             return Ok(());
         };
-        let image = rendered(&mut window, name)?;
+        window
+            .harness
+            .state_mut()
+            .entities_mut()
+            .set_query("TEST_Ship");
+        let position = open_ship(&mut window)?;
+        let image = rendering::rendered(&mut window, name)?;
         assert!(image.0 >= 640, "rendered");
         assert!(window.report.passes() >= 1, "drawn");
         let harness = &mut window.harness;
@@ -287,13 +324,64 @@ fn the_view_and_the_tree_fit_the_smallest_window() -> TestResult {
             work.contains_rect(canvas),
             "{language:?} canvas {canvas:?} in {work:?}"
         );
-        let room = regions.work_room.ok_or("no scroll area")?;
-        crate::waiting::scroll_workspace_to_end(harness, work, room);
-        harness.run_steps(3);
-        let moved = ui::regions(&harness.ctx).work_room.ok_or("scrolled area")?;
+        return_to_ship(harness)?;
+        let row = harness.get_by_role_and_label(Role::TreeItem, "TEST_Ship");
+        assert!(work.contains_rect(row.rect()), "fully visible filtered row");
+        let returned = row.rect().center().y;
         assert!(
-            moved.top() < room.top(),
-            "{language:?} keep manual scroll position"
+            (returned - position).abs() * harness.ctx.pixels_per_point() <= 1.0,
+            "{language:?} row moved from {position} to {returned}"
+        );
+    }
+    Ok(())
+}
+
+fn return_to_ship(harness: &mut Harness<'_, Model>) -> TestResult {
+    use egui_kittest::kittest::NodeT;
+
+    let regions = ui::regions(&harness.ctx);
+    let work = regions.work.ok_or("no workspace")?;
+    let room = regions.work_room.ok_or("no scroll area")?;
+    waiting::scroll_workspace_to_end(harness, work, room);
+    harness.run_steps(3);
+    let moved = ui::regions(&harness.ctx).work_room.ok_or("scrolled area")?;
+    assert!(moved.top() < room.top(), "keep manual scroll position");
+    let selected = harness.state().entities().selected().ok_or("no Entity")?;
+    harness.key_press(Key::Enter);
+    harness.run_quiet();
+    assert_eq!(
+        harness.state().entities().selected(),
+        Some(selected),
+        "retain the Entity"
+    );
+    let row = harness.get_by_role_and_label(Role::TreeItem, "TEST_Ship");
+    assert!(row.is_focused(), "focus on the ship");
+    assert_eq!(
+        row.accesskit_node().is_selected(),
+        Some(true),
+        "selected row"
+    );
+    assert!(work.contains(row.rect().center()), "ship in the viewport");
+    Ok(())
+}
+
+#[test]
+fn the_unfiltered_tree_keeps_the_last_entity_active() -> TestResult {
+    for language in [Language::BritishEnglish, Language::German] {
+        let Some(mut window) = listed_window(language, [640.0, 400.0])? else {
+            return Ok(());
+        };
+        open_ship(&mut window)?;
+        let harness = &mut window.harness;
+        harness.run_quiet();
+        return_to_ship(harness)?;
+        harness.key_press(Key::Home);
+        harness.run_quiet();
+        assert!(
+            harness
+                .get_by_role_and_label(Role::TreeItem, "TEST_Cart")
+                .is_focused(),
+            "{language:?} keyboard navigation resumes"
         );
     }
     Ok(())

@@ -5,8 +5,8 @@
 
 use egui::accesskit::Role;
 use egui::{Event, Key, Modifiers, MouseWheelSource, MouseWheelUnit, Rect, Shape, TouchPhase};
-use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
+use egui_kittest::{Harness, Node};
 use p4kx_gui::{Language, Model, WorkTab};
 
 use crate::assembly_view_render;
@@ -86,16 +86,20 @@ fn check_keyboard(window: &mut Harness<'_, Model>, viewport: Rect, characters: &
     }
 }
 
+#[must_use]
 fn tab_rect(window: &Harness<'_, Model>, title: &str) -> Rect {
     window.get_by_role_and_label(Role::Tab, title).rect()
 }
 
+fn scroll_offset(list: Node<'_>) -> Result<f64, &'static str> {
+    list.accesskit_node()
+        .scroll_x()
+        .ok_or("missing tab scroll offset")
+}
+
 fn scroll(window: &mut Harness<'_, Model>, delta: f32) -> TestResult {
     let list = window.get_by_role(Role::TabList);
-    let offset = list
-        .accesskit_node()
-        .scroll_x()
-        .ok_or("missing tab scroll offset")?;
+    let offset = scroll_offset(list)?;
     window.event(Event::PointerMoved(list.rect().center()));
     window.event(Event::MouseWheel {
         unit: MouseWheelUnit::Point,
@@ -105,11 +109,7 @@ fn scroll(window: &mut Harness<'_, Model>, delta: f32) -> TestResult {
         modifiers: Modifiers::NONE,
     });
     window.run_quiet();
-    let list = window.get_by_role(Role::TabList);
-    let moved = list
-        .accesskit_node()
-        .scroll_x()
-        .ok_or("missing tab scroll offset")?;
+    let moved = scroll_offset(window.get_by_role(Role::TabList))?;
     assert!(
         (moved - offset + f64::from(delta)).abs() <= 1.0,
         "scroll by {delta} from {offset} to {moved}"
