@@ -3,6 +3,7 @@
 
 //! The steps every catalog thread takes before and after its producer runs.
 
+use std::io;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -68,12 +69,12 @@ impl Run {
             .forge()
             .read(&self.index, || {})
             .map_err(|failure| Outcome::Failed(ReadFailure::into_reason(failure)))?;
-        if !self.shared.gate.leave_reading() {
+        if self.cancel.is_cancelled() {
             return Err(Outcome::Cancelled);
         }
         self.shared.enter(CatalogExportStage::Building);
         #[cfg(feature = "test-hooks")]
-        self.pause.wait(|| self.cancel.is_cancelled());
+        self.pause.wait(|| false);
         let protection =
             ArchiveWriteProtection::new(archive.path(), self.cancel.flag()).map_err(|error| {
                 if error.is_cancelled() {
@@ -93,7 +94,10 @@ impl Run {
     pub(super) fn create<'run>(
         &'run self,
         protection: &'run ArchiveWriteProtection,
-    ) -> std::io::Result<CatalogFile<'run>> {
+    ) -> io::Result<CatalogFile<'run>> {
+        if !self.shared.gate.finish_preparation() {
+            return Err(io::ErrorKind::Interrupted.into());
+        }
         self.shared.enter(CatalogExportStage::Writing);
         CatalogFile::create_protected(&self.file, protection, &self.cancel)
     }

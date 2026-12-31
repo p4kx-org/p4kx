@@ -64,7 +64,6 @@ pub(crate) struct Opened {
     notice: Option<String>,
     tree: OnceLock<EntryTree>,
     keys: OnceLock<PathKeys>,
-    building: Mutex<()>,
     audio: Replaceable<AudioIndex>,
     forge: ForgeState,
     containers: Containers,
@@ -88,7 +87,6 @@ impl Opened {
             archive,
             tree: OnceLock::new(),
             keys: OnceLock::new(),
-            building: Mutex::new(()),
             audio: Replaceable::default(),
             forge: ForgeState::default(),
             containers: Containers::new(decoders),
@@ -125,15 +123,7 @@ impl Opened {
 
     /// Returns the folder tree, building it on first use.
     pub(crate) fn tree(&self) -> &EntryTree {
-        if let Some(tree) = self.tree.get() {
-            return tree;
-        }
-        let _turn = self.building.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(tree) = self.tree.get() {
-            return tree;
-        }
-        let built = EntryTree::build(&self.archive);
-        self.tree.get_or_init(|| built)
+        EntryTree::cached(&self.archive, &self.tree)
     }
 
     /// Reuses a current index when it includes all requested evidence.
@@ -154,9 +144,7 @@ impl Opened {
 
     /// Returns the Entries by path, hashing the paths on first use.
     pub(crate) fn index(&self) -> PathIndex<'_> {
-        self.keys
-            .get_or_init(|| PathKeys::new(&self.archive))
-            .index(&self.archive)
+        PathIndex::cached(&self.archive, &self.keys)
     }
 
     /// Runs work against the DataForge and its retained original input.

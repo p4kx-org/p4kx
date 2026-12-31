@@ -6,8 +6,8 @@ use std::sync::OnceLock;
 
 use p4kx_extraction::cryxml::{SourceDocument, SourceReadOptions};
 use p4kx_extraction::{
-    Archive, CancelToken, Entry, EntryOrigin, PathIndex, SourceLocation, SourceUse, SourceUseRole,
-    SourceUses, SourceValue, SourcedValue,
+    Archive, CancelToken, Entry, EntryOrigin, PathIndex, PathKeys, SourceLocation, SourceUse,
+    SourceUseRole, SourceUses, SourceValue, SourcedValue,
 };
 use schemars::JsonSchema;
 use serde::Serialize;
@@ -21,7 +21,7 @@ const MANNEQUIN_ROOT: &str = "Data/Animations/Mannequin/ADB/";
 
 pub(crate) struct Resources<'a> {
     archive: &'a Archive,
-    index: OnceLock<PathIndex<'a>>,
+    keys: OnceLock<PathKeys>,
     pub(crate) sources: &'a SourceUses,
     pub(crate) cancel: &'a CancelToken,
 }
@@ -122,7 +122,7 @@ impl<'a> Resources<'a> {
     ) -> Self {
         Self {
             archive,
-            index: OnceLock::new(),
+            keys: OnceLock::new(),
             sources,
             cancel,
         }
@@ -207,7 +207,7 @@ impl<'a> Resources<'a> {
         let Some(path) = resource_path(authored, kind) else {
             return Ok(Resource::InvalidSelector);
         };
-        let index = self.index.get_or_init(|| PathIndex::new(self.archive));
+        let index = PathIndex::cached(self.archive, &self.keys);
         let matches = index
             .matching_entries_with(&path, |_| check(self.cancel))
             .map_err(path_error)?

@@ -160,11 +160,7 @@ impl EntryIndex {
     /// the path hashes are built on the first call and shared by every later one.
     pub(crate) fn path_index(&self) -> Option<PathIndex<'_>> {
         let archive = self.archive()?;
-        Some(
-            self.paths
-                .get_or_init(|| PathKeys::new(archive))
-                .index(archive),
-        )
+        Some(PathIndex::cached(archive, &self.paths))
     }
 
     /// Returns the one cache of the localisation texts of the Archive.

@@ -200,7 +200,7 @@ impl CatalogExport {
         true
     }
 
-    /// Cancels the catalog and waits until it ended, its temporary file removed.
+    /// Cancels preparation immediately and waits only for an active output writer.
     pub(crate) fn stop(&mut self) {
         self.cancel.cancel();
         if self.give_up() {
@@ -212,9 +212,7 @@ impl CatalogExport {
         self.state = ended(result.recv().ok());
     }
 
-    /// Ends a cancelled catalog at once while it still reads DataForge, which writes nothing;
-    /// the thread finishes reading and keeps DataForge for the next export. Returns whether it
-    /// ended.
+    /// Detaches a cancelled reader or builder only after excluding output creation.
     fn give_up(&mut self) -> bool {
         if !matches!(self.state, State::Running(_)) || !self.shared.gate.give_up() {
             return false;

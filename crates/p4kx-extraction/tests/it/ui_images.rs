@@ -6,11 +6,15 @@
 
 use std::error::Error;
 use std::path::Path;
+use std::sync::mpsc;
+use std::thread;
+use std::time::Duration;
 
 use p4kx_extraction::{
     Archive, ArchiveImages, ConversionError, SourceEncryptionState, SourceLocation, SourceUses,
 };
 use p4kx_testkit::{ArchiveBuilder, SplitDds, TestEntry, TestTextureFormat};
+use rayon::ThreadPoolBuilder;
 
 type TestResult = Result<(), Box<dyn Error>>;
 
@@ -30,6 +34,53 @@ fn write_archive(folder: &Path) -> Result<Archive, Box<dyn Error>> {
         &path,
         Some(p4kx_testkit::test_key()),
     )?)
+}
+
+#[test]
+fn parallel_first_reads_of_the_same_archive_finish() -> TestResult {
+    const WORKERS: usize = 3;
+    const ROUNDS: usize = 32;
+    const ENTRIES: usize = 4096;
+    const DEADLINE: Duration = Duration::from_secs(15);
+    const READER_DELAY: Duration = Duration::from_millis(3);
+    const VECTOR_LIMIT: u64 = 1024;
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("Data.p4k");
+    (0..ENTRIES)
+        .map(|id| {
+            let prefix = if id < ENTRIES / 2 {
+                "Data"
+            } else {
+                "Data/UI/Textures/Vector/Test/Backgrounds"
+            };
+            TestEntry::stored(format!("{prefix}/{id}.svg"), Vec::new())
+        })
+        .fold(ArchiveBuilder::new(), ArchiveBuilder::entry)
+        .entry(TestEntry::stored(SVG, BOX.to_vec()))
+        .write_to(&path)?;
+    let archive = Archive::open_with_key(&path, Some(p4kx_testkit::test_key()))?;
+    let pool = ThreadPoolBuilder::new().num_threads(WORKERS).build()?;
+    let (done, result) = mpsc::channel();
+    pool.spawn(move || {
+        let valid = (0..ROUNDS).all(|_| {
+            let images = ArchiveImages::new(&archive);
+            let read = || {
+                images
+                    .vector(SVG, VECTOR_LIMIT)
+                    .is_ok_and(|bytes| bytes == BOX)
+            };
+            // Leave a second reader available for work stealing during the first lookup.
+            let (first, ((), second)) =
+                rayon::join(read, || rayon::join(|| thread::sleep(READER_DELAY), read));
+            first && second
+        });
+        let _sent = done.send(valid);
+    });
+    assert!(
+        result.recv_timeout(DEADLINE)?,
+        "all lookups return the vector"
+    );
+    Ok(())
 }
 
 #[test]

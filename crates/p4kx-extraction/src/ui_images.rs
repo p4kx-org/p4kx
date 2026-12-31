@@ -37,9 +37,7 @@ impl<'a> ArchiveImages<'a> {
     }
 
     fn index(&self) -> PathIndex<'_> {
-        self.keys
-            .get_or_init(|| PathKeys::new(self.archive))
-            .index(self.archive)
+        PathIndex::cached(self.archive, &self.keys)
     }
 
     fn locate<'archive>(index: &PathIndex<'archive>, path: &str) -> Option<&'archive Entry> {

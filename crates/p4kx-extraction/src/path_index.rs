@@ -2,9 +2,9 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use std::borrow::Cow;
+use std::sync::OnceLock;
 
 use p4kx_archive::{Archive, Entry};
-use rayon::prelude::*;
 
 use crate::archive_material_reference::default_material::Cache as DefaultMaterialCache;
 use crate::entry_path::same_entry_path;
@@ -36,13 +36,14 @@ impl PathKeys {
     /// Hashes every path of `archive`'s Entries once.
     #[must_use]
     pub fn new(archive: &Archive) -> Self {
+        use rayon::iter::{IndexedParallelIterator, IntoParallelRefIterator, ParallelIterator};
+        use rayon::slice::ParallelSliceMut;
+
         let mut keys: Vec<(u64, u32)> = archive
             .entries()
             .par_iter()
             .enumerate()
-            .filter_map(|(position, entry)| {
-                Some((path_key(entry.path()), u32::try_from(position).ok()?))
-            })
+            .filter_map(entry_key)
             .collect();
         keys.par_sort_unstable();
         Self { keys }
@@ -98,7 +99,29 @@ impl PathKeys {
     }
 }
 
+fn entry_key((position, entry): (usize, &Entry)) -> Option<(u64, u32)> {
+    Some((path_key(entry.path()), u32::try_from(position).ok()?))
+}
+
 impl<'a> PathIndex<'a> {
+    /// Shares a single index build across concurrent readers of the same Archive.
+    /// Use a separate cache for each Archive.
+    #[must_use]
+    pub fn cached(archive: &'a Archive, cache: &'a OnceLock<PathKeys>) -> Self {
+        // A Rayon join inside the initialiser can steal another reader of this lock.
+        let keys = cache.get_or_init(|| {
+            let mut keys: Vec<_> = archive
+                .entries()
+                .iter()
+                .enumerate()
+                .filter_map(entry_key)
+                .collect();
+            keys.sort_unstable();
+            PathKeys { keys }
+        });
+        keys.index(archive)
+    }
+
     /// Builds the index of `archive`'s Entries.
     #[must_use]
     pub fn new(archive: &'a Archive) -> Self {

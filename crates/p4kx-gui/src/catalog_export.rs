@@ -20,7 +20,7 @@ pub use job::{CatalogExport, CatalogExportStatus};
 pub(crate) use job::{refused, refused_gzip, refused_name, start, start_basetool};
 pub(crate) use name::{is_gzip, is_json_zst, normalised_catalog_file};
 
-use crate::read_gate::ReadGate;
+use crate::preparation_gate::PreparationGate;
 
 /// The proposed file name for a P4KX catalog with full source proofs.
 pub const CATALOG_FILE: &str = "p4kx-catalog.json.zst";
@@ -128,7 +128,7 @@ struct Shared {
     phase: AtomicU8,
     done: AtomicUsize,
     total: AtomicUsize,
-    gate: ReadGate,
+    gate: PreparationGate,
 }
 
 impl Shared {

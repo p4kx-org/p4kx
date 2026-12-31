@@ -237,7 +237,7 @@ pub fn write_planned_record_export_with_origins(
         RecordForm::Xml => export_planned_record_xml_files_with_origins(
             sources,
             forge,
-            plans.xml.get_or_init(|| RecordFilePlan::new(forge)),
+            cached_plan(forge, &plans.xml),
             records,
             target,
             options,
@@ -245,7 +245,7 @@ pub fn write_planned_record_export_with_origins(
         RecordForm::Json => export_planned_record_json_files_with_origins(
             sources,
             forge,
-            plans.json.get_or_init(|| RecordFilePlan::new(forge)),
+            cached_plan(forge, &plans.json),
             records,
             target,
             options,
@@ -276,6 +276,18 @@ pub fn write_planned_record_export_with_origins(
     }
 }
 
+fn cached_plan<'a, F: RecordFileFormat>(
+    forge: &DataForge<'_>,
+    cache: &'a OnceLock<RecordFilePlan<F>>,
+) -> &'a RecordFilePlan<F> {
+    if let Some(plan) = cache.get() {
+        return plan;
+    }
+    // Both filename sorts join the Rayon pool.
+    let plan = RecordFilePlan::new(forge);
+    cache.get_or_init(|| plan)
+}
+
 fn write_planned(
     forge: &DataForge<'_>,
     plans: &RecordFilePlans,
@@ -287,11 +299,11 @@ fn write_planned(
 ) -> RecordExportSummary {
     match form {
         RecordForm::Xml => {
-            let plan = plans.xml.get_or_init(|| RecordFilePlan::new(forge));
+            let plan = cached_plan(forge, &plans.xml);
             write_files(forge, plan, records, form, target, options, retain_receipt)
         }
         RecordForm::Json => {
-            let plan = plans.json.get_or_init(|| RecordFilePlan::new(forge));
+            let plan = cached_plan(forge, &plans.json);
             write_files(forge, plan, records, form, target, options, retain_receipt)
         }
         RecordForm::Ndjson
