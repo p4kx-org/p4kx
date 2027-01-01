@@ -10,6 +10,83 @@ the entries under `## [Unreleased]`.
 
 ## [Unreleased]
 
+## [0.5.11] - 2027-01-01
+
+### Added
+
+- Media exports include loose AIM timing, controller samples and named or wildcard
+  registrations. The Entity clip catalogue includes loose AIM sources.
+- Choose a directional AIM pose on a model or Character, adjust yaw and pitch and include
+  the displayed pose in a GLB. Standalone skeletons open with their bones visible.
+  The model, armour and CHF GLB commands accept `--aim`, `--aim-yaw` and `--aim-pitch`.
+- Layer an AIM pose over a playing clip in Model and Characters. Track a fixed point
+  or move it between two positions, then export the combined movement as a GLB
+  animation. The model, armour and CHF GLB commands accept `--aim-overlay`,
+  `--aim-target` and `--aim-target-end`.
+- Enable AIM IK for spine and hand adjustments on compatible rigs and smooth
+  target tracking during a clip. Model and Character previews and GLB exports
+  share the settings. The GLB commands accept `--aim-ik` and `--aim-smooth-ms`.
+- Choose light, dark or high-contrast colours in Help → Appearance. Follow the
+  desktop or reduce motion. The window remembers the choices.
+- The desktop uses Noto Sans in both languages and all display modes. Focus
+  rings remain visible without glows. Archive changes and failed exports are
+  announced to assistive technology.
+
+### Changed
+
+- The desktop uses Flieder UI 0.11.3. Primary actions are lime in dark mode
+  and violet in light mode. The P4KX logo has white brackets and a lime X.
+  App icons and light headers show it on an aubergine tile.
+- New profiles and Reset follow the system, with Dark as the fallback.
+  Choose KRT in Help → Appearance for the dark orange desktop, or use
+  Personal colours for a preset or custom accent. P4KX respects Windows
+  contrast colours and reduced motion.
+- Choose Automatic, Compact, Comfortable or Touch under Help → Appearance.
+  P4KX remembers the size independently of the colour profile. Compact works
+  on Windows desktops with both a mouse and a touchscreen. Touch sizing requires
+  detected touch input. The saved preference survives a change of device.
+- Each workspace has a distinct icon. Wide windows can show tabs beside the
+  P4KX mark at every density, with a consistent gap between the mark and name.
+  The tabs and the narrow Workspace menu align with the content and leave
+  room for focus. The sidebar toggle keeps its own space.
+- The active workspace tab stays visible. Partly visible tabs show a whole
+  icon or the start of the title. Hover over a tab to read its full name.
+  Screen readers receive the same name.
+- Narrow lists open a separate detail view. Returning restores keyboard focus
+  to the row or button that opened the view when available. Opening an Entity
+  places the return button at the top with the model visible below it.
+  You can scroll freely afterwards.
+- Short windows place Character controls beside the model. The model toolbar
+  keeps Reset view clear of the drawing area. Export options use two columns
+  when there is room.
+- Detail levels are centred in equal squares. Use the arrow keys to focus a
+  level and Space or Enter to select it.
+- Saved Queries and Entities have keyboard context menus. Info shows the
+  sources of individual fields. Text, Hex, XML and comparison columns support
+  independent horizontal keyboard navigation.
+- Query suggestions show types separately and mark the replacement or error in
+  the editor. Suggestions, progress percentages and scrollable result lists
+  share the desktop's keyboard and accessibility controls. Playback sliders
+  expose their keyboard steps to assistive technology.
+- The bilingual quick guide comes in screen and print editions with shared
+  heading colours and spacing.
+
+### Fixed
+
+- Concurrent catalog lookups can build the shared Archive path index without blocking one
+  another indefinitely during starmap processing. Cancel and window shutdown stop waiting for
+  a catalog that is still being prepared. A cancelled build cannot replace the chosen file.
+- Blender and textured GLB exports use separate smoothness data on eligible `_ddn` normals.
+- Screen layouts respect styled size limits, size proportional widgets from bounded
+  dimensions and reserve the height of text wrapped at the available width.
+- In narrow windows, **Back to list** restores keyboard focus to the selected
+  Entity and keeps its row in place, even after scrolling through the preview.
+- AIM IK in the preview and GLB export follows targets through wider turns.
+  The spine shares a limited correction across the active bones and follows
+  the smoothed direction when damping is enabled.
+- The Entities, Characters and UI tabs show a single divider between adjacent panes.
+  Toolbars and separate preview panels keep their rounded outlines clear of extra lines.
+
 ## [0.5.10] - 2026-12-28
 
 ### Fixed
