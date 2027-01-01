@@ -6,7 +6,7 @@ use std::path::PathBuf;
 
 use anyhow::Result;
 use clap::{Args, ValueEnum};
-use p4kx_blender::starmap::SurfacePack;
+use p4kx_blender::starmap::{ColourDetail, SurfacePack};
 use p4kx_blender::{PackageInfo, PackageWriteContext};
 use p4kx_extraction::{ArchiveWatch, ArchiveWriteProtection, write_replacing_io_protected};
 
@@ -34,6 +34,9 @@ pub(crate) struct SurfaceArgs {
     /// Limit the export to one star system.
     #[arg(long)]
     system: Option<System>,
+    /// Also embed the full-resolution colour image of each planet and moon.
+    #[arg(long)]
+    native_colour: bool,
     /// Destination JSON file, replaced only on success.
     #[arg(long)]
     out: PathBuf,
@@ -56,7 +59,12 @@ pub(crate) fn run(args: &SurfaceArgs, json: bool) -> Result<()> {
         .as_ref()
         .map_or_else(System::value_variants, std::slice::from_ref);
     let names: Vec<_> = systems.iter().map(|s| s.name()).collect();
-    let pack = SurfacePack::render(&archive, info, &names, &context)?;
+    let detail = if args.native_colour {
+        ColourDetail::Native
+    } else {
+        ColourDetail::Compact
+    };
+    let pack = SurfacePack::render(&archive, info, &names, detail, &context)?;
     write_replacing_io_protected(&args.out, Some(&protection), Some(&cancel), |writer| {
         serde_json::to_writer(&mut *writer, &pack)?;
         writeln!(writer)?;

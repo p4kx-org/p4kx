@@ -18,16 +18,24 @@ pub(super) enum Kind {
 }
 
 #[derive(Serialize)]
+pub(super) struct Binding {
+    pub kind: Kind,
+    #[serde(skip)]
+    pub material: String,
+}
+
+#[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct Body {
     pub guid: String,
     pub system: String,
-    pub kind: Kind,
+    #[serde(flatten)]
+    pub binding: Binding,
     pub container: String,
     pub rotation_wxyz: [f64; 4],
 }
 
-fn kind(forge: &DataForge<'_>, guid: Guid) -> Result<Option<Kind>, SurfaceError> {
+fn kind(forge: &DataForge<'_>, guid: Guid) -> Result<Option<Binding>, SurfaceError> {
     let record = forge
         .record_by_guid(guid)
         .ok_or(SurfaceError::Invalid("unresolved Starmap Record"))?;
@@ -43,12 +51,18 @@ fn kind(forge: &DataForge<'_>, guid: Guid) -> Result<Option<Kind>, SurfaceError>
     let Some(Value::Locale(class) | Value::String(class)) = target.field("classification") else {
         return Ok(None);
     };
-    Ok(match *class {
-        "@Markers_Subtext_Planet" => Some(Kind::Planet),
-        "@Markers_Subtext_Moon" => Some(Kind::Moon),
-        "@Markers_Subtext_Star" => Some(Kind::Star),
-        _ => None,
-    })
+    let kind = match *class {
+        "@Markers_Subtext_Planet" => Kind::Planet,
+        "@Markers_Subtext_Moon" => Kind::Moon,
+        "@Markers_Subtext_Star" => Kind::Star,
+        _ => return Ok(None),
+    };
+    let material = match tree.field("starMapMaterialPath") {
+        Some(Value::String(path)) => path.replace('\\', "/"),
+        _ if kind == Kind::Star => String::new(),
+        _ => return Err(SurfaceError::Invalid("missing Starmap material path")),
+    };
+    Ok(Some(Binding { kind, material }))
 }
 
 fn compose([w, x, y, z]: [f64; 4], local: &str) -> Result<[f64; 4], SurfaceError> {
@@ -86,7 +100,7 @@ pub(super) fn bodies(
 pub(super) fn placements(
     xml: &[u8],
     system: &str,
-    classify: impl Fn(Guid) -> Result<Option<Kind>, SurfaceError>,
+    classify: impl Fn(Guid) -> Result<Option<Binding>, SurfaceError>,
 ) -> Result<Vec<Body>, SurfaceError> {
     let descriptor = SocContainerDescriptor::parse(xml).map_err(SurfaceError::source)?;
     let mut bodies = Vec::new();
@@ -114,7 +128,7 @@ pub(super) fn placements(
         if guid == Guid::default() {
             continue;
         }
-        let Some(kind) = classify(guid)? else {
+        let Some(binding) = classify(guid)? else {
             continue;
         };
         let path = node
@@ -123,7 +137,7 @@ pub(super) fn placements(
         bodies.push(Body {
             guid: guid.to_string(),
             system: system.to_owned(),
-            kind,
+            binding,
             container: path.replace('\\', "/"),
             rotation_wxyz: rotation,
         });

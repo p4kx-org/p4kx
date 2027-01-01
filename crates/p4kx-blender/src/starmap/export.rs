@@ -4,6 +4,7 @@
 use p4kx_extraction::{Archive, ArchiveWatch, DataForgeEntry, Entry, PathIndex};
 use serde::Serialize;
 
+use super::atmosphere::Atmosphere;
 use super::sources::{self, Body, Kind};
 use super::{planet, raster, star};
 use crate::{BuildInfo, PackageError, PackageInfo, PackageWriteContext};
@@ -55,9 +56,17 @@ impl SurfaceError {
 #[serde(rename_all = "camelCase")]
 pub(super) enum Method {
     StellarGranulation,
-    CloudGradient,
-    ClimatePalette,
-    HemispherePalette,
+    StarmapTexture,
+}
+
+/// Colour detail included with each planet or moon.
+#[derive(Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum ColourDetail {
+    /// Include the compact texture only.
+    Compact,
+    /// Also preserve the original texture resolution.
+    Native,
 }
 
 #[derive(Serialize)]
@@ -74,6 +83,12 @@ pub(super) struct HeightMapping {
 pub(super) struct Appearance {
     pub method: Method,
     pub colour_png: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub native_colour_png: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub atmosphere: Option<Atmosphere>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub gas_giant: Option<bool>,
     pub height_png: Option<String>,
     pub height_mapping: Option<HeightMapping>,
     pub clouds_png: Option<String>,
@@ -113,6 +128,7 @@ impl SurfacePack {
         archive: &Archive,
         info: PackageInfo,
         systems: &[&str],
+        detail: ColourDetail,
         context: &PackageWriteContext<'_>,
     ) -> Result<Self, SurfaceError> {
         let watch = ArchiveWatch::new(archive);
@@ -144,9 +160,9 @@ impl SurfacePack {
         let mut bodies = Vec::with_capacity(selected.len());
         for body in selected {
             context.check()?;
-            let appearance = match body.kind {
+            let appearance = match body.binding.kind {
                 Kind::Star => star::render(archive, &body, &context),
-                Kind::Planet | Kind::Moon => planet::render(&index, &body, &context),
+                Kind::Planet | Kind::Moon => planet::render(&index, &body, detail, &context),
             }
             .map_err(|source| SurfaceError::Body {
                 container: body.container.clone(),

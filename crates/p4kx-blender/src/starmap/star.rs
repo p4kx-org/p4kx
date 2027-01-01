@@ -35,6 +35,9 @@ pub(super) fn render(
     Ok(Appearance {
         method: Method::StellarGranulation,
         colour_png,
+        native_colour_png: None,
+        atmosphere: None,
+        gas_giant: None,
         height_png: None,
         height_mapping: None,
         clouds_png: None,

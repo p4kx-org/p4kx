@@ -5,14 +5,13 @@ use p4kx_extraction::{ChunkSource, PathIndex};
 use p4kx_model::MaterialLibrary;
 use serde::Deserialize;
 
-use super::export::{Appearance, HeightMapping, Method, SurfaceError};
-use super::raster::{self, Colour, Grid, HEIGHT, WIDTH};
+use super::atmosphere::{Atmosphere, CloudLayer};
+use super::export::{Appearance, ColourDetail, HeightMapping, Method, SurfaceError};
+use super::raster::{self, Grid, HEIGHT, WIDTH};
 use super::sources::{self, Body};
 use crate::PackageWriteContext;
 
 const MAX_PLANET_BYTES: u64 = 256 << 20;
-const WATER: [u8; 3] = [18, 59, 76];
-const ICE: [u8; 3] = [184, 209, 218];
 
 #[derive(Deserialize)]
 struct Document {
@@ -23,8 +22,8 @@ struct Document {
 struct Data {
     #[serde(rename = "General")]
     general: General,
-    #[serde(rename = "nearColorGlossLUT")]
-    colours: Table,
+    #[serde(rename = "atmoParams")]
+    atmosphere: Atmosphere,
     #[serde(rename = "volCloudParams")]
     clouds: Clouds,
     #[serde(rename = "oceanParams")]
@@ -54,29 +53,16 @@ struct Sphere {
 }
 
 #[derive(Deserialize)]
-struct Table {
-    mip0: Vec<Vec<Colour>>,
-}
-
-#[derive(Deserialize)]
 #[serde(rename_all = "PascalCase")]
 struct Clouds {
-    general: Switch,
+    general: CloudLayer,
     textures: CloudMaps,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "PascalCase")]
-struct Switch {
-    enabled: bool,
 }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "PascalCase")]
 struct CloudMaps {
     global_property_map: String,
-    #[serde(default)]
-    tint_gradient_map: String,
 }
 
 #[derive(Deserialize)]
@@ -139,68 +125,56 @@ fn profile(index: &PathIndex<'_>, body: &Body) -> Result<Data, SurfaceError> {
     Ok(data)
 }
 
-struct Terrain {
-    climate: Grid<Colour>,
-    elevation: Option<Grid<u16>>,
-    hemispheres: bool,
-}
-
-impl Terrain {
-    fn sample<T: Copy>(&self, grid: &Grid<T>, x: u32, y: u32) -> T {
-        if self.hemispheres {
-            grid.hemisphere(x, y)
-        } else {
-            grid.sample(x, y, WIDTH, HEIGHT)
-        }
+pub(super) fn texture_slot(path: &str, xml: &[u8], name: &str) -> Result<String, SurfaceError> {
+    let library = MaterialLibrary::parse(path, xml).map_err(SurfaceError::source)?;
+    let material = library
+        .material(0)
+        .ok_or(SurfaceError::Invalid("missing planetary material"))?;
+    let mut matches = material
+        .textures
+        .iter()
+        .filter(|texture| texture.map.eq_ignore_ascii_case(name));
+    let texture = matches
+        .next()
+        .ok_or_else(|| SurfaceError::Missing(name.to_owned()))?;
+    if matches.next().is_some() {
+        return Err(SurfaceError::Invalid("ambiguous planetary texture slot"));
     }
+    Ok(texture.file.clone())
 }
 
-fn terrain(
+fn map_path(
     index: &PathIndex<'_>,
-    sphere: &Sphere,
-    inputs: &mut Vec<String>,
-) -> Result<Terrain, SurfaceError> {
-    let mut path = sphere.material.replace('\\', "/");
+    material: &str,
+    slot: &str,
+    sources: &mut Vec<String>,
+) -> Result<String, SurfaceError> {
+    let mut path = format!("Data/{}", material.replace('\\', "/"));
     if !path.to_ascii_lowercase().ends_with(".mtl") {
         path.push_str(".mtl");
     }
-    let path = format!("Data/{path}");
-    let xml = sources::read(index, &path)?;
-    let library = MaterialLibrary::parse(&path, &xml).map_err(SurfaceError::source)?;
-    let material = library
-        .material(0)
-        .ok_or(SurfaceError::Invalid("missing terrain material"))?;
-    let slot = |name: &str| {
-        material
-            .textures
-            .iter()
-            .find(|t| t.map.eq_ignore_ascii_case(name))
-            .map(|texture| texture.file.as_str())
-            .ok_or_else(|| SurfaceError::Missing(name.to_owned()))
-    };
-    let climate = slot("TexSlot4")?;
-    inputs.extend([path, climate.to_owned()]);
-    let elevation = if sphere.height > 0.0 {
-        let file = slot("TexSlot8")?;
-        inputs.push(file.to_owned());
-        Some(Grid::elevation(index, file)?)
-    } else {
-        None
-    };
-    Ok(Terrain {
-        climate: Grid::load(index, climate)?,
-        elevation,
-        hemispheres: sphere.hemispheres,
-    })
+    let file = texture_slot(&path, &sources::read(index, &path)?, slot)?;
+    sources.extend([path, file.clone()]);
+    Ok(file)
 }
 
-fn palette(table: Table) -> Result<Grid<Colour>, SurfaceError> {
-    let size = table.mip0.len();
-    if size > 1024 || table.mip0.iter().any(|row| row.len() != size) {
-        return Err(SurfaceError::Invalid("invalid climate colour table"));
+fn relief(
+    index: &PathIndex<'_>,
+    sphere: &Sphere,
+    sources: &mut Vec<String>,
+    context: &PackageWriteContext<'_>,
+) -> Result<Option<String>, SurfaceError> {
+    if sphere.gas || sphere.height == 0.0 {
+        return Ok(None);
     }
-    let width = u32::try_from(size).map_err(SurfaceError::source)?;
-    Grid::new(width, width, table.mip0.into_iter().flatten().collect())
+    if sphere.hemispheres {
+        return Err(SurfaceError::Invalid("unsupported polar elevation map"));
+    }
+    let path = map_path(index, &sphere.material, "TexSlot8", sources)?;
+    let grid = Grid::elevation(index, &path)?;
+    Ok(Some(raster::png(context, |x, y| {
+        grid.sample(x, y, WIDTH, HEIGHT).to_be_bytes()
+    })?))
 }
 
 impl HeightMapping {
@@ -212,102 +186,42 @@ impl HeightMapping {
             frozen: sea.general.enabled && sea.general.frozen,
         }
     }
-
-    pub(super) fn sea_colour(&self, sample: u16) -> Option<[u8; 3]> {
-        let level = self.sea_level_metres?;
-        let height = f64::from(sample) / f64::from(u16::MAX);
-        ((height - self.zero_level) * self.scale_metres < level).then_some(if self.frozen {
-            ICE
-        } else {
-            WATER
-        })
-    }
-}
-
-fn gas_giant(
-    index: &PathIndex<'_>,
-    context: &PackageWriteContext<'_>,
-    sphere: &Sphere,
-    field: &Grid<Colour>,
-    gradient: String,
-    mut sources: Vec<String>,
-) -> Result<Appearance, SurfaceError> {
-    let tint = Grid::load(index, &gradient)?;
-    sources.push(gradient);
-    let colour_png = raster::png(context, |x, y| {
-        let [_, kind, ..] = field.sample(x, y, WIDTH, HEIGHT);
-        let [r, g, b, _] = tint.lookup(kind, 0);
-        [r, g, b]
-    })?;
-    Ok(Appearance {
-        method: Method::CloudGradient,
-        colour_png,
-        height_png: None,
-        height_mapping: None,
-        clouds_png: None,
-        radius_metres: Some(sphere.radius),
-        sources,
-    })
 }
 
 pub(super) fn render(
     index: &PathIndex<'_>,
     body: &Body,
+    detail: ColourDetail,
     context: &PackageWriteContext<'_>,
 ) -> Result<Appearance, SurfaceError> {
     let data = profile(index, body)?;
     let sphere = data.general.sphere;
     let mut sources = Vec::new();
-    let cloud_maps = data.clouds.textures;
-    let clouds = if data.clouds.general.enabled {
-        let map = Grid::load(index, &cloud_maps.global_property_map)?;
-        sources.push(cloud_maps.global_property_map);
-        Some(map)
+    let path = map_path(index, &body.binding.material, "TexSlot4", &mut sources)?;
+    let (colour_png, native_colour_png) = Grid::starmap(index, &path, detail, context)?;
+    let height_png = relief(index, &sphere, &mut sources, context)?;
+    let clouds = data.clouds;
+    let clouds_png = if clouds.general.enabled && !sphere.gas {
+        let path = clouds.textures.global_property_map;
+        let cloud = Grid::load(index, &path)?;
+        sources.push(path);
+        Some(raster::png(context, |x, y| {
+            [cloud.sample(x, y, WIDTH, HEIGHT)[0]]
+        })?)
     } else {
         None
     };
-    if sphere.gas {
-        let field = clouds.ok_or(SurfaceError::Invalid("gas giant has no cloud field"))?;
-        return gas_giant(
-            index,
-            context,
-            &sphere,
-            &field,
-            cloud_maps.tint_gradient_map,
-            sources,
-        );
-    }
-    let terrain = terrain(index, &sphere, &mut sources)?;
-    let palette = palette(data.colours)?;
-    let mapping = HeightMapping::new(&sphere, &data.ocean);
-    let colour_png = raster::png(context, |x, y| {
-        if let Some(colour) = terrain
-            .elevation
-            .as_ref()
-            .and_then(|grid| mapping.sea_colour(terrain.sample(grid, x, y)))
-        {
-            return colour;
-        }
-        let [humidity, temperature, ..] = terrain.sample(&terrain.climate, x, y);
-        let [r, g, b, _] = palette.lookup(humidity, temperature);
-        [r, g, b]
-    })?;
-    let height_png = terrain
-        .elevation
-        .as_ref()
-        .map(|grid| raster::png(context, |x, y| terrain.sample(grid, x, y).to_be_bytes()))
-        .transpose()?;
-    let clouds_png = clouds
-        .map(|cloud| raster::png(context, |x, y| [cloud.sample(x, y, WIDTH, HEIGHT)[0]]))
-        .transpose()?;
+    let mut atmosphere = data.atmosphere;
+    atmosphere.cloud_layer = clouds.general.enabled.then_some(clouds.general);
     Ok(Appearance {
-        method: if sphere.hemispheres {
-            Method::HemispherePalette
-        } else {
-            Method::ClimatePalette
-        },
+        method: Method::StarmapTexture,
         colour_png,
-        height_mapping: height_png.is_some().then_some(mapping),
+        native_colour_png,
+        atmosphere: Some(atmosphere),
+        gas_giant: Some(sphere.gas),
+        height_mapping: height_png
+            .is_some()
+            .then(|| HeightMapping::new(&sphere, &data.ocean)),
         height_png,
         clouds_png,
         radius_metres: Some(sphere.radius),

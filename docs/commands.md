@@ -344,7 +344,8 @@ See the [command matrix](cli-json.md#values-only-queries) and
   it as an armature with shape keys and actions.
 - `p4kx starmap-surfaces <archive> --out <file.json>` writes a local
   [orbital surface pack](starmap-surfaces.md) for Stanton, Pyro and Nyx. Select one with
-  `--system stanton`, `--system pyro` or `--system nyx`. The file contains game-derived
+  `--system stanton`, `--system pyro` or `--system nyx`. Add `--native-colour` for the
+  original resolution alongside the compact maps. The file contains game-derived
   imagery. Keep it separate from catalog imports. With `--json` stdout reports the body
   count and destination. The destination is replaced only on success.
 - `p4kx interior glb <archive> <container>... --out <file>` exports the Interior of a socpak

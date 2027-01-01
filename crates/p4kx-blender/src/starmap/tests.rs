@@ -28,14 +28,17 @@ fn globe_wraps_from_negative_x_and_starts_at_the_north_pole() -> TestResult {
 }
 
 #[test]
-fn polar_discs_map_to_separate_halves_at_every_longitude() -> TestResult {
-    let discs = raster::Grid::new(4, 2, vec![1, 1, 2, 2, 1, 1, 2, 2])?;
-    for x in 0..raster::WIDTH {
-        assert_eq!(discs.hemisphere(x, 0), 1, "north pole");
-        assert_eq!(discs.hemisphere(x, raster::HEIGHT / 2 - 1), 1, "north rim");
-        assert_eq!(discs.hemisphere(x, raster::HEIGHT / 2), 2, "south rim");
-        assert_eq!(discs.hemisphere(x, raster::HEIGHT - 1), 2, "south pole");
-    }
+fn authored_map_wraps_a_quarter_turn_without_flipping_latitude() -> TestResult {
+    let source = raster::Grid::new(4, 2, (0..8).map(|v| [v, v, v, 255]).collect())?;
+    let pixels: Vec<_> = (0..2)
+        .flat_map(|y| (0..4).map(move |x| (x, y)))
+        .map(|(x, y)| source.starmap_rgb(x, y)[0])
+        .collect();
+    assert_eq!(
+        pixels,
+        [1, 2, 3, 0, 5, 6, 7, 4],
+        "material seam and orientation"
+    );
     Ok(())
 }
 
@@ -46,20 +49,70 @@ fn invalid_map_lengths_are_rejected() {
 }
 
 #[test]
-fn sea_boundary_uses_the_exported_normalisation() {
-    let mut mapping = super::export::HeightMapping {
-        scale_metres: 4000.0,
-        zero_level: 0.25,
-        sea_level_metres: Some(1000.0),
-        frozen: false,
-    };
-    let water = mapping.sea_colour(32767);
-    assert!(water.is_some(), "below sea level");
-    assert_eq!(mapping.sea_colour(32768), None, "above sea level");
-    mapping.frozen = true;
-    assert_ne!(water, mapping.sea_colour(32767), "ice and open water");
-    mapping.sea_level_metres = None;
-    assert_eq!(mapping.sea_colour(0), None, "dry moon");
+fn terrain_uses_the_source_sample_at_the_shifted_pixel_centre() -> TestResult {
+    let grid = raster::Grid::new(4, 2, vec![0_u16, 2, 4, 6, 8, 10, 12, 14])?;
+    assert_eq!(grid.sample(0, 0, 2, 1), 14, "eastern half");
+    assert_eq!(grid.sample(1, 0, 2, 1), 10, "western half");
+    Ok(())
+}
+
+#[test]
+fn material_requires_a_unique_texture_binding() -> TestResult {
+    let source=br#"<Material><Textures><Texture Map="TexSlot1" File="noise.tif"/><Texture Map="TexSlot4" File="planet.tif"/></Textures></Material>"#;
+    assert_eq!(
+        super::planet::texture_slot("test.mtl", source, "TexSlot4")?,
+        "planet.tif",
+        "body colour slot"
+    );
+    assert!(
+        super::planet::texture_slot("test.mtl", source, "TexSlot8").is_err(),
+        "no relief binding"
+    );
+    let duplicate=br#"<Material><Textures><Texture Map="TexSlot4" File="a.tif"/><Texture Map="TexSlot4" File="b.tif"/></Textures></Material>"#;
+    assert!(
+        super::planet::texture_slot("test.mtl", duplicate, "TexSlot4").is_err(),
+        "ambiguous binding"
+    );
+    Ok(())
+}
+
+#[test]
+fn atmospheric_inputs_keep_units_and_optional_cloud_layer() -> TestResult {
+    let source = serde_json::json!({
+        "General":{"AtmoHeight": 20.0},
+        "Rayleigh":{"HeightScale":3.0,"Beta":[0.001,0.002,0.003]},
+        "Mie":{"HeightScale":1.0,"Beta":[0.01,0.01,0.01],"G":0.75},
+        "Shading":{"InscatterTint":[1.0,0.8,0.9]},
+        "Absorption":{"LayerHeight":2.0,"LayerThickness":3.0,"Beta":[0.0,0.0,0.0]}
+    });
+    let mut profile: super::atmosphere::Atmosphere = serde_json::from_value(source)?;
+    let dry = serde_json::to_value(&profile)?;
+    assert!(dry.get("cloudLayer").is_none(), "no implied cloud layer");
+    profile.cloud_layer = Some(serde_json::from_value(serde_json::json!({
+        "Enabled":true, "MinCloudHeight":0.5, "MaxCloudHeight":5.0
+    }))?);
+    let value = serde_json::to_value(profile)?;
+    assert_eq!(
+        value.pointer("/geometry/heightKm"),
+        Some(&serde_json::json!(20.0)),
+        "source height"
+    );
+    assert_eq!(
+        value.pointer("/mie/anisotropy"),
+        Some(&serde_json::json!(0.75)),
+        "phase parameter"
+    );
+    assert_eq!(
+        value.pointer("/cloudLayer/baseKm"),
+        Some(&serde_json::json!(0.5)),
+        "cloud base"
+    );
+    assert_eq!(
+        value.pointer("/rayleigh/betaPerKm/2"),
+        Some(&serde_json::json!(0.003)),
+        "blue scattering"
+    );
+    Ok(())
 }
 
 #[test]
@@ -69,7 +122,12 @@ fn nested_body_inherits_rotation_through_unmarked_frames() -> TestResult {
       <Child name="Data\moon.socpak" rot="1,1,0,0" starMapRecord="00000000-0000-0000-0000-000000000001"/>
     </ChildObjectContainers></Child>
     </ChildObjectContainers></ObjectContainer>"#;
-    let bodies = sources::placements(xml, "test", |_| Ok(Some(sources::Kind::Moon)))?;
+    let bodies = sources::placements(xml, "test", |_| {
+        Ok(Some(sources::Binding {
+            kind: sources::Kind::Moon,
+            material: String::from("moon.mtl"),
+        }))
+    })?;
     let [moon] = bodies.as_slice() else {
         return Err("expected one moon".into());
     };

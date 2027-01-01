@@ -3,6 +3,7 @@
 
 //! Orbital surface maps keyed by placed Starmap Record GUID.
 
+mod atmosphere;
 mod export;
 mod planet;
 mod raster;
@@ -11,4 +12,4 @@ mod star;
 #[cfg(test)]
 mod tests;
 
-pub use export::{SurfaceError, SurfacePack};
+pub use export::{ColourDetail, SurfaceError, SurfacePack};

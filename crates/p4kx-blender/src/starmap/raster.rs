@@ -6,7 +6,7 @@ use base64::engine::general_purpose::STANDARD;
 use p4kx_extraction::{DxgiFormat, PathIndex, Texture, TextureFormat};
 use png::{BitDepth, ColorType, Encoder};
 
-use super::export::SurfaceError;
+use super::export::{ColourDetail, SurfaceError};
 use crate::PackageWriteContext;
 
 pub(super) const WIDTH: u32 = 1024;
@@ -51,27 +51,6 @@ impl<T: Copy> Grid<T> {
             (2 * y + 1) * self.height / (2 * height),
         )
     }
-
-    // Approximate the paired polar discs by an equidistant radius.
-    #[expect(
-        clippy::cast_possible_truncation,
-        clippy::cast_sign_loss,
-        reason = "Normalised disc coordinates are bounded to the source dimensions"
-    )]
-    pub(super) fn hemisphere(&self, x: u32, y: u32) -> T {
-        let longitude = std::f64::consts::TAU * ((f64::from(x) + 0.5) / f64::from(WIDTH) - 0.5);
-        let north = y < HEIGHT / 2;
-        let row = if north { y } else { HEIGHT - 1 - y };
-        let radius = (f64::from(row) + 0.5) * 2.0 / f64::from(HEIGHT);
-        let centre = if north { 0.25 } else { 0.75 };
-        let (sin, cos) = longitude.sin_cos();
-        let u = (radius * cos).mul_add(0.25, centre);
-        let v = (radius * sin).mul_add(if north { 0.5 } else { -0.5 }, 0.5);
-        self.at(
-            (u * f64::from(self.width)) as u32,
-            (v * f64::from(self.height)) as u32,
-        )
-    }
 }
 
 pub(super) type Colour = [u8; 4];
@@ -92,21 +71,55 @@ fn texture<'a>(index: &PathIndex<'a>, file: &str) -> Result<Texture<'a>, Surface
 }
 
 impl Grid<Colour> {
-    pub(super) fn lookup(&self, x: u8, y: u8) -> Colour {
-        self.at(
-            u32::from(x) * self.width / 256,
-            u32::from(y) * self.height / 256,
-        )
+    // The Starmap material seam is one quarter-turn before the globe seam.
+    pub(super) fn starmap_rgb(&self, x: u32, y: u32) -> [u8; 3] {
+        let [red, green, blue, _] = self.at(x + self.width / 4, y);
+        [red, green, blue]
+    }
+
+    pub(super) fn starmap(
+        index: &PathIndex<'_>,
+        file: &str,
+        detail: ColourDetail,
+        context: &PackageWriteContext<'_>,
+    ) -> Result<(String, Option<String>), SurfaceError> {
+        let map = texture(index, file)?;
+        let header = map.header();
+        let scale = header.width() / WIDTH;
+        if !scale.is_power_of_two()
+            || header.width() != scale * WIDTH
+            || header.height() != scale * HEIGHT
+        {
+            return Err(SurfaceError::Invalid(
+                "incompatible Starmap texture dimensions",
+            ));
+        }
+        let level = scale.trailing_zeros();
+        let compact = Self::decode(&map, level)?.encode(context)?;
+        let native = if detail == ColourDetail::Native && level != 0 {
+            Some(Self::decode(&map, 0)?.encode(context)?)
+        } else {
+            None
+        };
+        Ok((compact, native))
+    }
+
+    fn encode(&self, context: &PackageWriteContext<'_>) -> Result<String, SurfaceError> {
+        encode(context, self.width, self.height, |x, y| {
+            self.starmap_rgb(x, y)
+        })
+    }
+
+    fn decode(texture: &Texture<'_>, level: u32) -> Result<Self, SurfaceError> {
+        let mip = texture.decode_mip(level)?;
+        let (width, height) = (mip.width(), mip.height());
+        let pixels = mip.into_pixels();
+        let (values, _) = pixels.as_chunks::<4>();
+        Self::new(width, height, values.to_vec())
     }
 
     pub(super) fn load(index: &PathIndex<'_>, file: &str) -> Result<Self, SurfaceError> {
-        let texture = texture(index, file)?;
-        let header = texture.header();
-        let width = header.width();
-        let height = header.height();
-        let pixels = texture.decode_mip(0)?.into_pixels();
-        let (values, _) = pixels.as_chunks::<4>();
-        Self::new(width, height, values.to_vec())
+        Self::decode(&texture(index, file)?, 0)
     }
 }
 
@@ -144,21 +157,30 @@ pub(super) fn png<const N: usize>(
     context: &PackageWriteContext<'_>,
     pixel: impl Fn(u32, u32) -> [u8; N],
 ) -> Result<String, SurfaceError> {
+    encode(context, WIDTH, HEIGHT, pixel)
+}
+
+fn encode<const N: usize>(
+    context: &PackageWriteContext<'_>,
+    width: u32,
+    height: u32,
+    pixel: impl Fn(u32, u32) -> [u8; N],
+) -> Result<String, SurfaceError> {
     let (colour, depth) = match N {
         1 => (ColorType::Grayscale, BitDepth::Eight),
         2 => (ColorType::Grayscale, BitDepth::Sixteen),
         3 => (ColorType::Rgb, BitDepth::Eight),
         _ => return Err(SurfaceError::Invalid("unsupported surface pixel")),
     };
-    let mut pixels = Vec::with_capacity((WIDTH * HEIGHT) as usize * N);
-    for y in 0..HEIGHT {
+    let mut pixels = Vec::with_capacity((width * height) as usize * N);
+    for y in 0..height {
         context.check()?;
-        for x in 0..WIDTH {
+        for x in 0..width {
             pixels.extend(pixel(x, y));
         }
     }
     let mut bytes = Vec::new();
-    let mut encoder = Encoder::new(&mut bytes, WIDTH, HEIGHT);
+    let mut encoder = Encoder::new(&mut bytes, width, height);
     encoder.set_color(colour);
     encoder.set_depth(depth);
     encoder.set_compression(png::Compression::Balanced);
