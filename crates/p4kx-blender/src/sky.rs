@@ -4,7 +4,7 @@
 //! Project the system's placed nebula brushes to an equirectangular environment.
 
 mod mesh;
-mod system;
+pub(crate) mod system;
 mod texture;
 
 use std::io;

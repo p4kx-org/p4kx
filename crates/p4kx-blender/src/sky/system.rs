@@ -25,7 +25,7 @@ fn member(archive: &Archive, path: &str, name: &str) -> Result<Vec<u8>, String> 
     Ok(data.bytes)
 }
 
-fn tuple<const N: usize>(text: &str) -> Result<[f64; N], String> {
+pub(crate) fn tuple<const N: usize>(text: &str) -> Result<[f64; N], String> {
     let mut fields = text.split(',');
     let mut out = [0.0; N];
     for item in &mut out {
@@ -126,7 +126,7 @@ fn defaults(
     colour(&entry.open().map_err(|e| e.to_string())?, guid)
 }
 
-pub(super) fn star(
+pub(crate) fn star(
     archive: &Archive,
     system: &str,
     context: &PackageWriteContext<'_>,

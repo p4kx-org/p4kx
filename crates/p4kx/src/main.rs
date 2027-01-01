@@ -149,6 +149,7 @@ mod renamed_report;
 mod scene_report_origins;
 mod ships;
 mod socpak;
+mod starmap_surfaces;
 mod test_build;
 mod texture;
 mod texture_image;
@@ -267,6 +268,7 @@ fn dispatch(
             | Command::Convert(_)
             | Command::Ships(_)
             | Command::Interior(_)
+            | Command::StarmapSurfaces(_)
             | Command::Character(_)
             | Command::Media(MediaArgs {
                 action: MediaAction::Export(_)
@@ -292,6 +294,7 @@ fn dispatch(
         Command::Ships(args) => ships::run(&args, json),
         Command::Entity(args) => entity::run(&args, json, mode),
         Command::Interior(args) => cli_interior::dispatch(args.action, json).map(success),
+        Command::StarmapSurfaces(args) => starmap_surfaces::run(&args, json).map(success),
         Command::Prefab(args) => prefab::run(&args, json, mode).map(success),
         Command::Armour(args) => armour::run(&args, json).map(success),
         Command::Character(args) => character_package::run(&args, json).map(success),

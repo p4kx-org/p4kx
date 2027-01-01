@@ -14,6 +14,12 @@ Paths of files on disk are strings as the operating system displays them. Entry 
 as stored in the Archive, with `\` as separator. Sizes are byte counts. Snapshots of every shape
 live in [`crates/p4kx/tests/it/snapshots`](../crates/p4kx/tests/it/snapshots).
 
+## Orbital surface maps
+
+`starmap-surfaces --json` reports `bodies` (the number of placed bodies) and `out`
+(destination path). The [surface pack](starmap-surfaces.md) has its own format version.
+Both checked profiles produce the same pack with a conservative encryption marker.
+
 ## Provenance on queries
 
 JSON queries default to `--provenance markers-only`. Where a query reports field origins, its
@@ -53,7 +59,7 @@ existing layout. Keep the requested mode with any stored result.
 | Return unassessed rows and physical selection diagnostics | `catalog part-index`, `catalog board-candidates`, `catalog item-storage`, `catalog ship-facilities`, `catalog spawn-loadout-presets` |
 | Keep plain streams or text when no receipt is requested | `dcb query` including ordinary output files, `cryxml` stdout, `loc export` stdout, `actionmap export` stdout, `compare` text without a report |
 | No optional game-field evidence | `check-update`, `channels`, `channels add`, `channels remove`, `key set`, `key show`, `key remove`, `armour bodies`, `media schema` |
-| Require a checked profile for the output contract | `catalog`, `catalog schema`, `catalog basetool`, `compare` JSON and reports |
+| Require a checked profile for the output contract | `catalog`, `catalog schema`, `catalog basetool`, `starmap-surfaces`, `compare` JSON and reports |
 | Require a checked profile for publication or conversion | `extract`, `convert`, `dcb export`, `media export`, `ships`, `socpak extract`, `entity glb`, `entity package`, `entity audio` with extraction, `interior glb`, `interior package`, `interior source`, `character package`, `character source`, `armour glb`, `model glb`, `chf glb`, `chf to-json`, `chf from-json`, `chunks dump`, `texture merge`, `texture png`, `ui extract`, `ui render`, `ui hologram`, `audio wav`, `audio ogg`, `bnk extract`, `wwise extract` |
 
 Explicit receipts, companion files and checked-only operations reject the option

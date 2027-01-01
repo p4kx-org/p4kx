@@ -22,6 +22,7 @@ p4kx-gltf.workspace = true
 p4kx-guard.workspace = true
 p4kx-model.workspace = true
 p4kx-texture.workspace = true
+png.workspace = true
 rayon.workspace = true
 schemars.workspace = true
 serde.workspace = true
@@ -36,7 +37,6 @@ crc32fast.workspace = true
 jsonschema.workspace = true
 p4kx-chunks.workspace = true
 p4kx-testkit.workspace = true
-png.workspace = true
 
 [lints]
 workspace = true
