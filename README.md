@@ -114,6 +114,7 @@ command reference describes standalone file inputs and operations such as schema
 | Comparison | `compare` (`--entries`, `--records`, `--schema`, `--diff`) |
 | Formats | `cryxml`, `texture`, `audio`, `bnk`, `chunks`, `model`, `ui assets\|extract\|render` |
 | 3D and Blender | `entity loadout\|glb\|package`, `interior glb\|package`, `armour`, `character package`, `chf`, `ui hologram\|screens` |
+| [Orbital surface maps](docs/starmap-surfaces.md) | `starmap-surfaces` for stars, planets and moons |
 | Audio resolution | `wwise resolve\|events\|extract`, `entity audio` |
 
 CLI JSON queries report field markers by default. Use `--provenance full` to request

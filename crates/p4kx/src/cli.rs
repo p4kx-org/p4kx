@@ -147,6 +147,9 @@ pub(crate) enum Command {
     /// Exports the Interior of a socpak container as GLB.
     #[command(after_help = EXIT_CODES_HELP)]
     Interior(crate::cli_interior::InteriorArgs),
+    /// Exports orbital colour, height and cloud maps as a separate JSON file with embedded PNGs.
+    #[command(after_help = EXIT_CODES_HELP)]
+    StarmapSurfaces(crate::starmap_surfaces::SurfaceArgs),
     /// Lists the prefab libraries of an Archive and their prefabs, or prints a prefab with its
     /// nested prefabs resolved.
     #[command(after_help = EXIT_CODES_HELP)]

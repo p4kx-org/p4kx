@@ -359,6 +359,10 @@ a check of the reduced profile, for example an incomplete dataset or an unresolv
 the window says the export was refused and names the check. A refused, failed or cancelled
 export leaves an existing file unchanged. See the [Basetool export scope](catalog-basetool-scope.md).
 
+To prepare maps for 3D globes, run [`p4kx starmap-surfaces`](starmap-surfaces.md)
+on the command line. It writes a separate local file containing game-derived images.
+Keep that file out of the Basetool catalog import.
+
 ## Searching the contents
 
 The **Search** tab finds a text inside the Archive, not only in paths and names. Type the text,
