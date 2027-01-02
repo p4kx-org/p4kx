@@ -38,7 +38,7 @@ runs:
       run: .github/scripts/check-build-tools.ps1 -Target $env:NATIVE_TARGET -SelectEnvironment linker
     - name: Link with native mold on Linux
       if: runner.os == 'Linux'
-      uses: rui314/setup-mold@339e96b4ff1f3bd865856ba4cbbe8818a7acb038 # v1
+      uses: rui314/setup-mold@339e96b4ff1f3bd865856ba4cbbe8818a7acb038
     - name: Select mold as the Linux linker
       if: runner.os == 'Linux'
       shell: pwsh

@@ -7,8 +7,11 @@ use std::sync::Arc;
 use egui::{Galley, Id, Ui};
 use p4kx_comparison::{ChangeKind, Entry, EntryChange};
 
+use super::comparison_summary::KINDS;
 use crate::theme::desktop::ROW_FONT;
+use crate::theme::ink;
 use crate::theme::tokens::Weight;
+use crate::widgets::chip;
 use crate::widgets::text::{line, plain};
 use crate::{ComparisonText, ComparisonView, Texts, format};
 
@@ -29,7 +32,7 @@ pub(super) struct RowGalleys {
 #[derive(Clone, Default)]
 pub(super) struct RowCache {
     key: Option<Id>,
-    chips: Vec<String>,
+    chips: [String; KINDS.len()],
     heads: Vec<String>,
     rows: HashMap<u32, RowGalleys>,
 }
@@ -43,23 +46,13 @@ impl RowCache {
         view: &ComparisonView,
         heads: &[ComparisonText],
     ) -> Self {
-        let key = Id::unique((
-            texts.language(),
-            view.generation(),
-            ui.ctx().pixels_per_point().to_bits(),
-        ));
+        let key = Id::unique((texts.language(), view.generation(), ink::layout_key(ui)));
         let mut cache: Self =
             ui.data_mut(|data| std::mem::take(data.get_temp_mut_or_default::<Self>(cache_id())));
         if cache.key != Some(key) {
             cache = Self {
                 key: Some(key),
-                chips: [
-                    ComparisonText::Added,
-                    ComparisonText::Removed,
-                    ComparisonText::Changed,
-                ]
-                .map(|text| texts.get(text))
-                .to_vec(),
+                chips: KINDS.map(|(text, _)| texts.get(text)),
                 heads: heads.iter().map(|&text| texts.get(text)).collect(),
                 rows: HashMap::new(),
             };
@@ -75,6 +68,11 @@ impl RowCache {
     /// Returns the label of the head cell at `index`.
     pub(super) fn head(&self, index: usize) -> &str {
         self.heads.get(index).map_or("", String::as_str)
+    }
+
+    /// Reserves the widest translated status including any contrast marker.
+    pub(super) fn change_width(&self, ui: &Ui) -> f32 {
+        chip::change_width(ui, &self.chips, &KINDS)
     }
 
     /// Returns the chip label of `kind`.

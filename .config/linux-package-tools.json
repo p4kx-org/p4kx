@@ -75,10 +75,10 @@
         "sha256": "f7ecc4754608f4e1cc0beef2a96900910ff84af75421879f175c8adb353a541c",
         "archive_root": "aports-7fa6e7fd3465c5ff89cc33a56d20bf4d59105aaf"
       },
-      "fd05fc094264bce4fb76efc6c7f61ba4abfcb609": {
-        "url": "https://gitlab.alpinelinux.org/api/v4/projects/alpine%2Faports/repository/archive.tar.gz?sha=fd05fc094264bce4fb76efc6c7f61ba4abfcb609",
-        "sha256": "bb5fa80359d7cca5aa1d5911f53884e4a93d210e94907c58791b9a59e954b8c3",
-        "archive_root": "aports-fd05fc094264bce4fb76efc6c7f61ba4abfcb609-fd05fc094264bce4fb76efc6c7f61ba4abfcb609",
+      "0792e2389e1ab4afe2d114bcc3daabcafe0931c3": {
+        "url": "https://gitlab.alpinelinux.org/api/v4/projects/alpine%2Faports/repository/archive.tar.gz?sha=0792e2389e1ab4afe2d114bcc3daabcafe0931c3",
+        "sha256": "39eca207b9557a4e31f96932e8bb9a26cd0ae95a577ef5aa00510d4df1391b4e",
+        "archive_root": "aports-0792e2389e1ab4afe2d114bcc3daabcafe0931c3-0792e2389e1ab4afe2d114bcc3daabcafe0931c3",
         "distfile": {
           "origin": "musl",
           "name": "musl-1.2.5.tar.gz",

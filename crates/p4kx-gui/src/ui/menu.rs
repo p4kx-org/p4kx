@@ -355,7 +355,7 @@ fn apply(ui: &Ui, model: &mut Model, requests: &mut Requests, command: Command, 
         Command::Translate(language) => {
             if language != model.texts().language() {
                 model.set_language(language);
-                requests.language_changed = true;
+                requests.language_changed = model.texts().language() == language;
             }
         }
         Command::RecordLanguage(code) => {

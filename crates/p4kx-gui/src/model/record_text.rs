@@ -3,9 +3,23 @@
 
 use super::Model;
 use crate::record_language::{effective, wanted};
-use crate::{RecordTextChoice, TextLanguage};
+use crate::{Language, RecordTextChoice, TextLanguage, Texts};
 
 impl Model {
+    /// Returns the interface texts in the current language.
+    #[must_use]
+    pub const fn texts(&self) -> &Texts {
+        &self.texts
+    }
+
+    /// Applies the interface language to Record previews after catalogue validation.
+    pub fn set_language(&mut self, language: Language) {
+        self.texts.set_language(language);
+        if self.texts.language() == language {
+            self.apply_record_language();
+        }
+    }
+
     /// Returns what the user chose for the texts next to localisation keys in Record previews,
     /// or `None` while the language of the interface decides.
     #[must_use]

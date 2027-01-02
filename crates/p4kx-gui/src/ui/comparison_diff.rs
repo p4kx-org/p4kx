@@ -236,13 +236,10 @@ impl PaneTexts {
         }
         let (kind, tone) = kind_look(change.kind());
         let path = change.path().to_owned();
+        let inner_width = 2.0f32.mul_add(-PREVIEW_PADDING_X, width);
         cache = Self {
             key: Some(key),
-            path: Some(line(
-                ui,
-                plain(path.clone(), FS_XS, Weight::Regular),
-                f32::INFINITY,
-            )),
+            path: None,
             chip: Some((texts.get(kind), tone)),
             position: position(ui, texts, diff),
             head_names: format!(
@@ -268,11 +265,16 @@ impl PaneTexts {
                 WidgetText::from(plain(text, FS_XS, Weight::Regular).color(colour)).into_galley(
                     ui,
                     Some(TextWrapMode::Wrap),
-                    2.0f32.mul_add(-PREVIEW_PADDING_X, width),
+                    inner_width,
                     TextStyle::Body,
                 )
             }),
         };
+        let available = inner_width - navigation_width(ui, &cache) - SPACE_2;
+        if let Some((label, tone)) = &cache.chip {
+            let path_width = chip::path_width(ui, available, label, *tone);
+            cache.path = Some(line(ui, plain(path, FS_XS, Weight::Regular), path_width));
+        }
         cache
     }
 

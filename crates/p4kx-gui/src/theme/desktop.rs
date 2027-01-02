@@ -324,7 +324,7 @@ pub const CHIP_WARNING_FILL: Color32 = Color32::from_rgba_unmultiplied_const(255
 /// The fill of an info chip, `rgba(53,93,220,0.15)`.
 pub const CHIP_INFO_FILL: Color32 = Color32::from_rgba_unmultiplied_const(53, 93, 220, 38);
 
-/// The width of the change column.
+/// Minimum width of the change column before measuring the translated badges.
 pub const CHANGE_COLUMN: f32 = 130.0;
 /// The width of a size column of the change list.
 pub const CHANGE_SIZE_COLUMN: f32 = 150.0;

@@ -8,7 +8,7 @@ use super::comparison_rows::{RowCache, RowGalleys};
 use super::comparison_summary::kind_look;
 use super::regions;
 use super::table::{head_fill, sort_header};
-use crate::theme::desktop::{CELL_PADDING_X, CHANGE_COLUMN, CHANGE_SIZE_COLUMN, row_height};
+use crate::theme::desktop::{CELL_PADDING_X, CHANGE_SIZE_COLUMN, row_height};
 use crate::theme::ink;
 use crate::theme::tokens::{FS_XS, Weight};
 use crate::widgets::chip;
@@ -48,7 +48,8 @@ pub(super) fn show(
     let body_top = ui.cursor().top() + row_height();
     ui.spacing_mut().item_spacing = Vec2::ZERO;
     let focus_ui = ui.new_child(egui::UiBuilder::new());
-    changes_table(ui, reveal)
+    let change_width = cache.change_width(ui);
+    changes_table(ui, reveal, change_width)
         .header(row_height(), |mut header| {
             for (index, (column, _)) in COLUMNS.into_iter().enumerate() {
                 header.col(|ui| {
@@ -90,7 +91,7 @@ pub(super) fn show(
     action
 }
 
-fn changes_table(ui: &mut Ui, reveal: Option<usize>) -> TableBuilder<'_> {
+fn changes_table(ui: &mut Ui, reveal: Option<usize>, change_width: f32) -> TableBuilder<'_> {
     let mut table = TableBuilder::new(ui);
     if let Some(row) = reveal {
         table = table.scroll_to_row(row, None);
@@ -103,7 +104,7 @@ fn changes_table(ui: &mut Ui, reveal: Option<usize>) -> TableBuilder<'_> {
         .min_scrolled_height(0.0)
         .sense(Sense::click())
         .cell_layout(Layout::left_to_right(Align::Center))
-        .column(Column::exact(CHANGE_COLUMN))
+        .column(Column::exact(change_width))
         .column(Column::remainder().at_least(160.0).clip(true))
         .column(Column::initial(CHANGE_SIZE_COLUMN).at_least(80.0))
         .column(Column::initial(CHANGE_SIZE_COLUMN).at_least(80.0))

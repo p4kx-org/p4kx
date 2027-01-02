@@ -215,18 +215,6 @@ impl Model {
         self.appearance = settings.into();
     }
 
-    /// Returns the interface texts in the current language.
-    #[must_use]
-    pub const fn texts(&self) -> &Texts {
-        &self.texts
-    }
-
-    /// Switches the interface language.
-    pub fn set_language(&mut self, language: Language) {
-        self.texts.set_language(language);
-        self.apply_record_language();
-    }
-
     /// Returns the Channels the picker offers.
     #[must_use]
     pub const fn channels(&self) -> &ChannelList {

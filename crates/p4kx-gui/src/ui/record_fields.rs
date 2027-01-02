@@ -81,7 +81,7 @@ pub(super) fn show(ui: &mut Ui, model: &mut Model) {
 
 fn path_line(ui: &mut Ui, cache: &PaneTexts) {
     let (rect, response) = ui.allocate_exact_size(
-        vec2(ui.available_width(), PREVIEW_PATH_HEIGHT),
+        vec2(ui.available_width(), ink::target(PREVIEW_PATH_HEIGHT)),
         Sense::hover(),
     );
     hairline_below(ui, rect);
@@ -133,23 +133,33 @@ impl PaneTexts {
         let (kind, tone) = kind_look(row.kind());
         let path = shown_path(texts, row);
         let wrap = 2.0f32.mul_add(-PREVIEW_PADDING_X, width);
+        let count = count(ui, texts, detail);
+        let label = texts.get(kind);
+        let available = wrap - count.as_ref().map_or(0.0, |count| count.size().x + SPACE_2);
+        let path_width = chip::path_width(ui, available, &label, tone);
         cache =
             Self {
                 key: Some(key),
                 path: Some(moved(row).map_or_else(
-                    || CellText::Line(line(ui, plain(row.path(), FS_XS, Weight::Regular), wrap)),
+                    || {
+                        CellText::Line(line(
+                            ui,
+                            plain(row.path(), FS_XS, Weight::Regular),
+                            path_width,
+                        ))
+                    },
                     |paths| {
                         CellText::Moved(MovedPath::lay_out(
                             ui,
                             paths,
                             (FS_XS, Weight::Regular),
-                            wrap,
+                            path_width,
                         ))
                     },
                 )),
                 path_name: path.clone(),
-                chip: Some((texts.get(kind), tone)),
-                count: count(ui, texts, detail),
+                chip: Some((label, tone)),
+                count,
                 messages: messages(texts, detail, (row.kind(), &path))
                     .into_iter()
                     .map(|(text, colour)| {

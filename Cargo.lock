@@ -1740,15 +1740,15 @@ dependencies = [
 
 [[package]]
 name = "flieder-design"
-version = "0.11.3"
+version = "0.12.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0b5e828e6adbadc8719325dcec7659e8369687c33b8dbedd8118fa194cc3933a"
+checksum = "1f2b684e64ca0d14f05b9630524d0d8e034a9fcdc2f259cd959e421d0a760092"
 
 [[package]]
 name = "flieder-egui"
-version = "0.11.3"
+version = "0.12.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fae2899581d2329342cb08f01c79fce861f61cfdf4b5f31a3bbbc0b909368aac"
+checksum = "974f0047a5ac3821592f0de6bfcff50313a4df1cbae8da7bea6f1da46aa2ba32"
 dependencies = [
  "egui",
  "egui_extras",
@@ -1762,12 +1762,13 @@ dependencies = [
 
 [[package]]
 name = "flieder-i18n"
-version = "0.11.3"
+version = "0.12.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e8172fe5e102dc3aa7b5172af3f5b8a9cb0386612f71ef9f9a986e0359c293fd"
+checksum = "645e545c5407105f53b3d9eec69182ebe8fd802128a5256b077b566ab5b1815f"
 dependencies = [
  "flieder-design",
  "fluent-bundle",
+ "fluent-syntax",
  "intl-memoizer",
  "unic-langid",
 ]
