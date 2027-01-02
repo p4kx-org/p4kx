@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use super::{Text, bundle_format, catalogue};
+use super::{Text, bundle_format};
 use crate::Language;
 use flieder_egui::i18n::FluentValue;
 
@@ -24,19 +24,18 @@ impl Texts {
         self.language
     }
 
-    /// Makes `language` current.
-    pub const fn set_language(&mut self, language: Language) {
-        self.language = language;
+    /// Keeps the active language if the requested catalogue fails validation.
+    pub fn set_language(&mut self, language: Language) {
+        if bundle_format::catalogue(language).is_ok() {
+            self.language = language;
+        }
     }
 
     pub(crate) fn shared(&self, key: flieder_egui::design::Message) -> &'static str {
-        match catalogue(self.language) {
-            Ok(messages) => messages.label(key),
-            Err(error) => {
-                log::error!("Invalid language catalogue: {error}");
-                key.resolve(self.language.tag(), None)
-            }
-        }
+        bundle_format::catalogue(self.language).map_or_else(
+            |_| key.resolve(self.language.tag(), None),
+            |messages| messages.label(key),
+        )
     }
 
     /// Returns `text` without arguments in the current language.

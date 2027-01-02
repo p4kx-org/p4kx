@@ -120,7 +120,7 @@ bisherigen Freigaben, Sicherheitsvorgaben und Release-Regeln unberührt.
 
 ## Abgleich mit der Gestaltung
 
-Flieder UI 0.11.3 liefert über `Palette::brand` die Grundgestaltung.
+Flieder UI 0.12.0 liefert über `Palette::brand` die Grundgestaltung.
 `system::Settings` und `ViewTheme::apply` bestimmen den wirksamen Fensterstil.
 Die [Übersicht der 52 Integrationspunkte](flieder-integration.md) ordnet
 Bedienelemente, Produktzustand und Prüfungen einander zu.
@@ -141,6 +141,9 @@ auf Limette, im hellen weiße Schrift auf Violett. Der Kopf verwendet die
 Kopfrolle der Arbeitsfläche. Beim Überfahren einer Zeile gilt die gemeinsame
 Tabellenfarbe. Die aktive Zeile trägt eine vier Punkte breite Seitenmarkierung.
 Die beiden Kontrastmodi verwenden Schwarz oder Weiß als Grundfläche.
+In neutralem hellem Hochkontrast kennzeichnet Flieder Fehler in Statusfeldern
+mit der hinterlegten Marke aus `Palette::error_marker`. Für laufenden Text gilt
+`Palette::error`. Vorgegebene Systemfarben haben Vorrang.
 Die Oberfläche nutzt Satzschreibung, durchgehende Fokusmarkierungen und
 erkennbare Auswahlzustände. Schatten und Eckklammern gehören zum KRT-Stil.
 Gemeinsame Schriftrollen sind 12 Punkte für kleine Beschriftungen, 14 für Text

@@ -14,13 +14,13 @@ The text versions above adapt to your font size.
 ## Rebuild revision 2
 
 Use Python 3.13 with reportlab 5.2.0, svglib 2.6.1 and pypdf 7.4.2.
-Run from the repository root with the published flieder-egui 0.11.3
+Run from the repository root with the published flieder-egui 0.12.0
 package installed by Cargo. The two Noto Sans font files in that package
 are covered by the [font licence](../../THIRD-PARTY-NOTICES.md).
 Keep the [product and sender artwork](../design/logo.md) together with the sources.
 
 ```powershell
-$fonts = Get-Item "$HOME/.cargo/registry/src/*/flieder-egui-0.11.3/assets/noto-sans"
+$fonts = Get-Item "$HOME/.cargo/registry/src/*/flieder-egui-0.12.0/assets/noto-sans"
 python -B docs/guide/build.py --fonts $fonts[0].FullName
 ```
 

@@ -10,8 +10,9 @@ use p4kx_comparison::RecordChangeKind;
 use super::moved_path::MovedPath;
 use crate::comparison::kind_rank;
 use crate::theme::desktop::ROW_FONT;
+use crate::theme::ink;
 use crate::theme::tokens::Weight;
-use crate::widgets::chip::Tone;
+use crate::widgets::chip::{self, Tone};
 use crate::widgets::text::{line, paint_left, plain};
 use crate::{ComparisonText, RecordChangeRow, RecordChangeText, RecordChangeView, Text, Texts};
 
@@ -104,7 +105,7 @@ struct Laid {
 #[derive(Clone, Default)]
 pub(super) struct RecordRowCache {
     key: Option<Id>,
-    chips: Vec<String>,
+    chips: [String; KINDS.len()],
     heads: Vec<String>,
     rows: HashMap<(u32, Cell), Laid>,
 }
@@ -113,17 +114,13 @@ impl RecordRowCache {
     /// Returns the cache of `ui` for the Comparison `generation` in the language of `texts`,
     /// emptied when either changed.
     pub(super) fn load(ui: &Ui, texts: &Texts, generation: u64, heads: &[Text]) -> Self {
-        let key = Id::unique((
-            texts.language(),
-            generation,
-            ui.ctx().pixels_per_point().to_bits(),
-        ));
+        let key = Id::unique((texts.language(), generation, ink::layout_key(ui)));
         let mut cache: Self =
             ui.data_mut(|data| std::mem::take(data.get_temp_mut_or_default::<Self>(cache_id())));
         if cache.key != Some(key) {
             cache = Self {
                 key: Some(key),
-                chips: KINDS.map(|(text, _)| texts.get(text)).to_vec(),
+                chips: KINDS.map(|(text, _)| texts.get(text)),
                 heads: heads.iter().map(|&text| texts.get(text)).collect(),
                 rows: HashMap::new(),
             };
@@ -139,6 +136,10 @@ impl RecordRowCache {
     /// Returns the label of the head cell at `index`.
     pub(super) fn head(&self, index: usize) -> &str {
         self.heads.get(index).map_or("", String::as_str)
+    }
+
+    pub(super) fn change_width(&self, ui: &Ui) -> f32 {
+        chip::change_width(ui, &self.chips, &KINDS)
     }
 
     /// Returns the chip label of `kind`.

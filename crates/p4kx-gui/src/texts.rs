@@ -4,6 +4,7 @@
 use crate::Language;
 
 mod bundle_format;
+#[cfg(test)]
 pub(crate) use bundle_format::catalogue;
 
 mod about_text;

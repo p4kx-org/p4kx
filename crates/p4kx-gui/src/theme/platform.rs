@@ -99,6 +99,8 @@ mod tests {
                         if let Some(pair) = platform.colours {
                             assert!(ink::branded());
                             assert_eq!(ink::caption(), (colour(pair.window), colour(pair.text)));
+                            assert_eq!(ink::error(), colour(pair.text));
+                            assert!(ink::palette().error_marker().is_none());
                             assert_eq!(ink::accent(), colour(pair.link));
                             assert_eq!(ink::accent_fill(), colour(pair.highlight));
                             assert_eq!(ink::on_accent(), colour(pair.selected));

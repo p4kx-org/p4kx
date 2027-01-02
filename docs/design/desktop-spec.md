@@ -218,7 +218,10 @@ virtuellen Änderungsliste. Die Verzeichnistabelle startet eingeklappt, damit di
 Geändert `warning`, immer als `.chip` mit Text im Text-Tint (Warning ist selbst als Text auf
 Schwarz zugelassen). In den Zähler-Kacheln steht der Chip an der Stelle des `.kpi-label`, wie der
 Chip in `.kpi-card`; der Akzentbalken bleibt Orange. Die Farbe ist nie der einzige Hinweis, der
-Chip trägt immer das Wort.
+Chip trägt immer das Wort. In beiden Änderungslisten ist `columns.change` die
+Mindestbreite. Maßgeblich ist das breiteste übersetzte Kennzeichen einschließlich
+Fehlermarke und Zellabstand. In der Detailzeile kürzt das Fenster lange Pfade
+vor dem Kennzeichen. Der vollständige Pfad bleibt für Hilfstechnik verfügbar.
 
 **D.12 Zeilenvergleich als Vorschau-Panel unter der Änderungsliste.** Sobald eine Änderung
 gewählt ist, öffnet sich darunter ein Panel nach dem Muster des Vorschau-Panels, anfangs halb so hoch wie der verbleibende Platz (mindestens 120 px, frei verstellbar); die gewählte Zeile rollt dabei wieder ins Bild. Es zeigt die Pfadzeile mit

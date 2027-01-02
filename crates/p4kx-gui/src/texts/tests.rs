@@ -261,11 +261,15 @@ fn every_text_formats_without_errors_in_every_language() {
 
     for language in Language::ALL {
         let catalogue = super::bundle_format::catalogue(language).expect("valid catalogue");
+        let file = format!("locales/{}/p4kx-gui.ftl", language.tag());
         let mut args = FluentArgs::new();
         for (name, value) in sample_args() {
             args.set(name, value);
         }
         for text in Text::all() {
+            let (path, line) = catalogue.location(text.id()).expect("named message");
+            assert_eq!(path.to_str(), Some(file.as_str()));
+            assert!(line > 0);
             let _formatted = catalogue
                 .format(text.id(), Some(&args))
                 .unwrap_or_else(|error| panic!("{} in {language:?}: {error}", text.id()));

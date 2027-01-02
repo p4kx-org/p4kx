@@ -1,10 +1,20 @@
 # Flieder UI im P4KX-Fenster
 
-P4KX bindet `flieder-egui =0.11.3` mit `fluent`, `icons` und `noto-sans` ein.
+P4KX bindet `flieder-egui =0.12.0` mit `fluent`, `icons` und `noto-sans` ein.
 Die Bibliothek stellt die Bedienelemente bereit. P4KX liefert Daten,
 Befehle, Texte und die Anbindung an das Betriebssystem. Die Tabelle nennt
 für jeden Prüfpunkt einen konkreten Einsatz im [Fenster](../../crates/p4kx-gui/src/).
 Die Modulnamen beziehen sich auf dieses Verzeichnis.
+
+## Sprachwechsel
+
+Für Deutsch und britisches Englisch erhält der Fluent-Loader jeweils den Namen
+`locales/<Sprache>/p4kx-gui.ftl` und den eingebetteten Inhalt. Erst nach
+`Loader::finish` kann der Katalog aktiv werden. Flieder prüft dabei auch
+zyklische Verweise und die Grenze von 16 KiB je expandiertem Muster.
+`Error::Source` liefert Dateiname, Zeile und Ursache für das Protokoll.
+Scheitert die Prüfung, bleiben der aktive Katalog, die Sprache der Record-Texte
+und die gespeicherte Sprachwahl erhalten.
 
 ## Arbeitsbereiche
 
@@ -47,7 +57,7 @@ und richtet die aktive Zeile an ihrer Position vor dem Öffnen aus.
 | A4 | `ViewTheme::focus_inside` | In zugeschnittenen Tabellenzeilen bleibt der Fokusring sichtbar und von der Auswahl unterscheidbar. |
 | A5 | `Setting::check_response`, `Choices::radio` | `widgets/toggle` übergibt den gemischten Zustand einer Sammelauswahl und die verfügbaren Optionen. |
 | A6 | `selection::Row` | `ui/entity_loadout` trennt Zweig, Auswahl und Aktionen. Eine eigene Checkbox steuert die Aufnahme in den Export. |
-| A7 | `feedback::Badge` | `widgets/chip` begrenzt die Breite. Der fachliche Zustand bestimmt Text und Ton. |
+| A7 | `feedback::Badge` | `widgets/chip` misst Text, Rahmen und gegebenenfalls Fehlermarke mit `Badge::width`. Der fachliche Zustand bestimmt Text und Ton. |
 | A8 | `Action::link`, `status::details` | `ui/model_info_sources` öffnet Details auf Anforderung. Die Navigation zu einem Record bleibt im Fenster. |
 | A9 | `Bounded`, `Property::copy` | Pfade und Query-Diagnosen trennen kurze Anzeige, zugänglichen Text und freigegebenen Kopierwert. |
 
