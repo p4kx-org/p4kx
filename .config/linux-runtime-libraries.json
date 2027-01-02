@@ -2,21 +2,21 @@
   "x86_64": [
     {
       "name": "musl",
-      "version": "1.2.5-r24",
+      "version": "1.2.5-r25",
       "origin": "musl",
-      "recipe_commit": "fd05fc094264bce4fb76efc6c7f61ba4abfcb609",
+      "recipe_commit": "0792e2389e1ab4afe2d114bcc3daabcafe0931c3",
       "license": "MIT",
-      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/musl-1.2.5-r24.apk",
-      "sha256": "d49d703392f1a6d2fe822db1b57e61735063077e1ad846d5f40d79fe507ec727"
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/musl-1.2.5-r25.apk",
+      "sha256": "adfba4e6a8026180c4acbdb154eb1b03b85249e8daf65737d4678bb5cacb0a00"
     },
     {
       "name": "musl-dev",
-      "version": "1.2.5-r24",
+      "version": "1.2.5-r25",
       "origin": "musl",
-      "recipe_commit": "fd05fc094264bce4fb76efc6c7f61ba4abfcb609",
+      "recipe_commit": "0792e2389e1ab4afe2d114bcc3daabcafe0931c3",
       "license": "MIT",
-      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/musl-dev-1.2.5-r24.apk",
-      "sha256": "9a45a27051991319c020abd2e4f300f01b85febd745634d9e71cdbf133363448"
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/musl-dev-1.2.5-r25.apk",
+      "sha256": "44226ddad722e6a86941d78107c997396894ed48a3cdb8f34e56dfaaab95b52d"
     },
     {
       "name": "zlib",
@@ -139,21 +139,21 @@
   "aarch64": [
     {
       "name": "musl",
-      "version": "1.2.5-r24",
+      "version": "1.2.5-r25",
       "origin": "musl",
-      "recipe_commit": "fd05fc094264bce4fb76efc6c7f61ba4abfcb609",
+      "recipe_commit": "0792e2389e1ab4afe2d114bcc3daabcafe0931c3",
       "license": "MIT",
-      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/musl-1.2.5-r24.apk",
-      "sha256": "d7043c549029c98d438e9bc94213b006e5c88540eb58d1f5b0f0d1d56dbf9c98"
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/musl-1.2.5-r25.apk",
+      "sha256": "201a82c6ed67d63f2f266a58508ad1f6735da2019f1b63fdd2e5fc26483ec030"
     },
     {
       "name": "musl-dev",
-      "version": "1.2.5-r24",
+      "version": "1.2.5-r25",
       "origin": "musl",
-      "recipe_commit": "fd05fc094264bce4fb76efc6c7f61ba4abfcb609",
+      "recipe_commit": "0792e2389e1ab4afe2d114bcc3daabcafe0931c3",
       "license": "MIT",
-      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/musl-dev-1.2.5-r24.apk",
-      "sha256": "8e3a2e5b78069ebd1307cb092972de2f95deb0b21b866a788d1ac7d6972db43e"
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/musl-dev-1.2.5-r25.apk",
+      "sha256": "b4f4a3b34c395938320eda6b0c504c05ab1802592cb825a72d31568cb1096304"
     },
     {
       "name": "zlib",
