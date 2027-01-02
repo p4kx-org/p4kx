@@ -20,7 +20,7 @@ jobs:
   analyze:
     name: Analyze (Rust, Python, Actions)
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 120
     permissions:
       contents: read
       security-events: write
